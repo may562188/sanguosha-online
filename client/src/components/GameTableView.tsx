@@ -72,30 +72,8 @@ function hasSkill(player: ClientPlayerView | undefined, skillId: string): boolea
 }
 
 export function GameTableView() {
-  const {
-    game,
-    room,
-    credential,
-    sendGameAction,
-    returnToRoomLobby,
-    leaveRoom,
-  } = useGameStore();
-
-  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
-  const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
-  const [activeSkillMode, setActiveSkillMode] = useState<string | null>(null);
-  const [asCardKey, setAsCardKey] = useState<string | null>(null);
-  const [showLogs, setShowLogs] = useState(false);
-  const [showShare, setShowShare] = useState(false);
-  const [showSkillInfo, setShowSkillInfo] = useState(false);
-
-  // Reset local selection whenever phase, turn, or prompt changes
-  useEffect(() => {
-    setSelectedCardIds([]);
-    setSelectedTargetIds([]);
-    setActiveSkillMode(null);
-    setAsCardKey(null);
-  }, [game?.currentTurnSeat, game?.phase, game?.pendingPrompt?.id, game?.stage]);
+  const { game, room, credential, sendGameAction, returnToRoomLobby, leaveRoom } =
+    useGameStore();
 
   if (!game || !credential) return null;
 
@@ -115,7 +93,86 @@ export function GameTableView() {
   }
 
   const me = game.players[game.mySeatIndex];
-  const myHand = me?.hand ?? [];
+  if (!me) {
+    return (
+      <div className="min-h-dvh sgs-bg flex items-center justify-center p-6 text-center">
+        <div className="sgs-panel rounded-2xl p-5 max-w-sm w-full space-y-3">
+          <div className="font-serif-cn text-lg font-bold text-[#f3ce83]">正在同步座位信息...</div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="sgs-btn-gold w-full py-2.5 rounded-xl text-xs font-bold"
+          >
+            刷新重新连接
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <ActiveBattleTable
+      game={game}
+      me={me}
+      isHost={room?.hostId === credential.playerId}
+      roomInfo={
+        room
+          ? {
+              code: room.code,
+              name: room.name,
+              playerCount: room.playerCount,
+              hasPassword: room.hasPassword,
+            }
+          : null
+      }
+      sendGameAction={sendGameAction}
+      returnToRoomLobby={returnToRoomLobby}
+      leaveRoom={leaveRoom}
+    />
+  );
+}
+
+interface ActiveBattleTableProps {
+  game: ClientGameView;
+  me: ClientPlayerView;
+  isHost: boolean;
+  roomInfo: {
+    code: string;
+    name: string;
+    playerCount: number;
+    hasPassword: boolean;
+  } | null;
+  sendGameAction: ReturnType<typeof useGameStore.getState>['sendGameAction'];
+  returnToRoomLobby: () => Promise<void>;
+  leaveRoom: () => Promise<void>;
+}
+
+function ActiveBattleTable({
+  game,
+  me,
+  isHost,
+  roomInfo,
+  sendGameAction,
+  returnToRoomLobby,
+  leaveRoom,
+}: ActiveBattleTableProps) {
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
+  const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
+  const [activeSkillMode, setActiveSkillMode] = useState<string | null>(null);
+  const [asCardKey, setAsCardKey] = useState<string | null>(null);
+  const [showLogs, setShowLogs] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [showSkillInfo, setShowSkillInfo] = useState(false);
+
+  // Reset local selection whenever phase, turn, or prompt changes
+  useEffect(() => {
+    setSelectedCardIds([]);
+    setSelectedTargetIds([]);
+    setActiveSkillMode(null);
+    setAsCardKey(null);
+  }, [game.currentTurnSeat, game.phase, game.pendingPrompt?.id, game.stage]);
+
+  const myHand = me.hand ?? [];
   const prompt = game.pendingPrompt;
   const isMyPrompt = Boolean(prompt && prompt.targetPlayerId === game.myPlayerId);
   const isMyPlayTurn =
@@ -123,7 +180,7 @@ export function GameTableView() {
     !prompt &&
     game.currentTurnSeat === game.mySeatIndex &&
     game.phase === 'play' &&
-    me?.alive;
+    me.alive;
 
   // Order the 4 other seats clockwise starting from next seat
   const opponents = useMemo(() => {
@@ -135,9 +192,9 @@ export function GameTableView() {
     return list;
   }, [game.players, game.mySeatIndex]);
 
-  const attackRange = me?.equips.weapon?.attackRange ?? 1;
+  const attackRange = me.equips.weapon?.attackRange ?? 1;
   const unlimitedSlash =
-    hasSkill(me, 'paoxiao') || me?.equips.weapon?.key === 'zhuge';
+    hasSkill(me, 'paoxiao') || me.equips.weapon?.key === 'zhuge';
 
   // Determine card eligibility for current prompt or play phase
   const isCardEligible = (card: CardInstance): boolean => {
@@ -380,13 +437,12 @@ export function GameTableView() {
     }
   };
 
-  const activeSkills = (me?.general?.skills ?? []).filter((s) => s.type === 'active');
+  const activeSkills = (me.general?.skills ?? []).filter((s) => s.type === 'active');
   const latestLog = game.logs[game.logs.length - 1];
   const currentActor = game.players[game.currentTurnSeat];
-  const isHost = room?.hostId === credential.playerId;
 
   return (
-    <div className="h-dvh sgs-bg flex flex-col overflow-hidden select-none">
+    <div className="sgs-viewport-h sgs-bg flex flex-col overflow-hidden select-none">
       {/* 1. Compact Top Status Bar */}
       <header className="px-3 pt-2 pb-1.5 flex items-center justify-between gap-2 bg-black/35 border-b border-[#d4a857]/20 safe-pt shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -861,12 +917,12 @@ export function GameTableView() {
         </div>
       )}
 
-      {showShare && room && (
+      {showShare && roomInfo && (
         <ShareModal
-          roomCode={room.code}
-          roomName={room.name}
-          playerCount={room.playerCount}
-          hasPassword={room.hasPassword}
+          roomCode={roomInfo.code}
+          roomName={roomInfo.name}
+          playerCount={roomInfo.playerCount}
+          hasPassword={roomInfo.hasPassword}
           onClose={() => setShowShare(false)}
         />
       )}
