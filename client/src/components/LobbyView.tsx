@@ -84,8 +84,14 @@ export function LobbyView() {
   // Step 1: Quick Nickname Entry (Zero registration friction!)
   if (!credential) {
     return (
-      <div className="min-h-dvh sgs-bg flex flex-col items-center justify-center px-4 py-6 safe-pt safe-pb">
-        <div className="w-full max-w-md">
+      <div className="min-h-dvh relative flex flex-col items-center justify-center px-4 py-6 safe-pt safe-pb overflow-hidden">
+        <img
+          src="/assets/bg/chibi.webp"
+          alt=""
+          className="fixed inset-0 w-full h-full object-cover pointer-events-none"
+        />
+        <div className="fixed inset-0 bg-gradient-to-b from-black/55 via-black/45 to-black/80 pointer-events-none" />
+        <div className="relative z-10 w-full max-w-md">
           <header className="text-center mb-6">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#b83227]/20 border border-[#d4a857]/35 text-[#e6be73] text-xs mb-3">
               <Swords className="w-3.5 h-3.5" />
@@ -185,7 +191,14 @@ export function LobbyView() {
 
   // Step 2: Logged-in Lobby
   return (
-    <div className="min-h-dvh sgs-bg flex flex-col safe-pt safe-pb">
+    <div className="min-h-dvh relative flex flex-col safe-pt safe-pb">
+      <img
+        src="/assets/bg/chibi.webp"
+        alt=""
+        className="fixed inset-0 w-full h-full object-cover pointer-events-none"
+      />
+      <div className="fixed inset-0 bg-gradient-to-b from-black/58 via-black/48 to-black/80 pointer-events-none" />
+      <div className="relative z-10 flex flex-col flex-1">
       {/* Top Bar */}
       <header className="px-4 pt-2 pb-3 flex items-center justify-between max-w-lg mx-auto w-full">
         <div className="flex items-center gap-3 min-w-0">
@@ -442,6 +455,7 @@ export function LobbyView() {
           </form>
         </div>
       )}
+      </div>
     </div>
   );
 }

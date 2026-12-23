@@ -1,26 +1,22 @@
 import { AVATAR_PRESETS, type Kingdom } from '../../../shared/src/types';
+import { getGeneralArt } from '../assets/artRegistry';
 
-const KINGDOM_STYLE: Record<Kingdom, { bg: string; border: string; text: string }> = {
-  wei: {
-    bg: 'from-[#284c75] to-[#172d48]',
-    border: 'border-[#73a4d9]/60',
-    text: 'text-[#e7f1ff]',
-  },
-  shu: {
-    bg: 'from-[#9e2c22] to-[#5e1711]',
-    border: 'border-[#e6a15c]/65',
-    text: 'text-[#fff3e0]',
-  },
-  wu: {
-    bg: 'from-[#24684b] to-[#133b2a]',
-    border: 'border-[#7bc9a5]/60',
-    text: 'text-[#e6fff4]',
-  },
-  qun: {
-    bg: 'from-[#7d5e27] to-[#473311]',
-    border: 'border-[#e0be72]/65',
-    text: 'text-[#fff8e4]',
-  },
+const PRESET_TO_GENERAL: Record<string, string> = {
+  'wei-cao': 'caocao',
+  'shu-liu': 'liubei',
+  'shu-guan': 'guanyu',
+  'shu-zhuge': 'zhugeliang',
+  'wu-sun': 'sunquan',
+  'wu-zhou': 'zhouyu',
+  'qun-lv': 'lvbu',
+  'qun-diao': 'diaochan',
+};
+
+const KINGDOM_BORDER: Record<Kingdom, string> = {
+  wei: 'border-[#73a4d9]/80',
+  shu: 'border-[#e6a15c]/80',
+  wu: 'border-[#7bc9a5]/80',
+  qun: 'border-[#e0be72]/80',
 };
 
 interface AvatarBadgeProps {
@@ -39,24 +35,30 @@ export function AvatarBadge({
   showPresence = false,
 }: AvatarBadgeProps) {
   const preset = AVATAR_PRESETS.find((a) => a.id === avatarId) ?? AVATAR_PRESETS[0];
-  const style = KINGDOM_STYLE[preset.kingdom];
+  const generalId = PRESET_TO_GENERAL[preset.id] ?? 'caocao';
+  const art = getGeneralArt(generalId);
 
   const sizeClass =
     size === 'sm'
-      ? 'w-9 h-9 text-base'
+      ? 'w-10 h-10'
       : size === 'lg'
-        ? 'w-14 h-14 text-2xl'
-        : 'w-11 h-11 text-lg';
+        ? 'w-14 h-14'
+        : 'w-11 h-11';
 
   return (
     <div className="relative shrink-0">
       <div
-        className={`${sizeClass} rounded-xl bg-gradient-to-br ${style.bg} border ${style.border} ${style.text} font-serif-cn font-bold flex items-center justify-center shadow-md select-none`}
+        className={`${sizeClass} rounded-xl overflow-hidden border-[1.5px] ${KINGDOM_BORDER[preset.kingdom]} shadow-md select-none bg-black/50`}
       >
-        {preset.monogram}
+        <img
+          src={art.avatarUrl}
+          alt={preset.label}
+          draggable={false}
+          className="w-full h-full object-cover object-top"
+        />
       </div>
       {isAI && (
-        <span className="absolute -bottom-1 -right-1 px-1 py-0.5 text-[9px] leading-none font-bold rounded bg-[#d4a857] text-[#1c130c] shadow">
+        <span className="absolute -bottom-1 -right-1 px-1 py-0.5 text-[9px] leading-none font-bold rounded bg-[#ffe08a] text-[#1c130c] shadow">
           AI
         </span>
       )}

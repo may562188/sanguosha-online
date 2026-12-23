@@ -54,7 +54,14 @@ export function WaitingRoomView() {
   };
 
   return (
-    <div className="min-h-dvh sgs-bg flex flex-col safe-pt safe-pb">
+    <div className="min-h-dvh relative flex flex-col safe-pt safe-pb">
+      <img
+        src="/assets/bg/chibi.webp"
+        alt=""
+        className="fixed inset-0 w-full h-full object-cover pointer-events-none"
+      />
+      <div className="fixed inset-0 bg-gradient-to-b from-black/55 via-black/45 to-black/82 pointer-events-none" />
+      <div className="relative z-10 flex flex-col flex-1">
       {/* Header */}
       <header className="px-4 pt-2 pb-3 max-w-lg mx-auto w-full flex items-center justify-between gap-2">
         <button
@@ -299,6 +306,7 @@ export function WaitingRoomView() {
           onClose={() => setShowShare(false)}
         />
       )}
+      </div>
     </div>
   );
 }

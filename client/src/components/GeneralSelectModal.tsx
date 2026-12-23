@@ -1,34 +1,35 @@
 import { Crown, Shield, Swords } from 'lucide-react';
 import type { ClientGameView, Identity, Kingdom } from '../../../shared/src/types';
+import { BATTLEFIELD_THEMES, getGeneralArt } from '../assets/artRegistry';
 
 const IDENTITY_INFO: Record<Identity, { name: string; goal: string; color: string }> = {
   lord: {
     name: '主公',
     goal: '消灭所有反贼与内奸（额外 +1 体力上限，身份公开）',
-    color: 'from-[#b5832c] to-[#785111] border-[#f3ce83]',
+    color: 'from-[#b5832c]/95 to-[#785111]/95 border-[#ffe08a]',
   },
   loyalist: {
     name: '忠臣',
     goal: '誓死护卫主公存活，协助消灭反贼与内奸',
-    color: 'from-[#a65a1e] to-[#63320b] border-[#e6a465]',
+    color: 'from-[#a65a1e]/95 to-[#63320b]/95 border-[#f0b475]',
   },
   rebel: {
     name: '反贼',
     goal: '合力击杀主公即可获胜（击杀反贼者摸 3 张牌）',
-    color: 'from-[#246b48] to-[#123d28] border-[#6cd49e]',
+    color: 'from-[#246b48]/95 to-[#123d28]/95 border-[#7ce3ac]',
   },
   renegade: {
     name: '内奸',
     goal: '先除掉反贼与忠臣，最后单挑击杀主公独霸天下',
-    color: 'from-[#2b4d78] to-[#162a45] border-[#7fb0eb]',
+    color: 'from-[#2b4d78]/95 to-[#162a45]/95 border-[#8cc1fa]',
   },
 };
 
-const KINGDOM_LABEL: Record<Kingdom, string> = {
-  wei: '魏',
-  shu: '蜀',
-  wu: '吴',
-  qun: '群',
+const KINGDOM_LABEL: Record<Kingdom, { label: string; cls: string }> = {
+  wei: { label: '魏', cls: 'bg-[#2a5b94] text-[#eaf4ff]' },
+  shu: { label: '蜀', cls: 'bg-[#b33025] text-[#fff2e0]' },
+  wu: { label: '吴', cls: 'bg-[#25734f] text-[#e6fff4]' },
+  qun: { label: '群', cls: 'bg-[#8f6b28] text-[#fff8e0]' },
 };
 
 interface GeneralSelectModalProps {
@@ -45,66 +46,98 @@ export function GeneralSelectModal({ game, onSelect }: GeneralSelectModalProps) 
   const myPlayer = game.players[game.mySeatIndex];
 
   return (
-    <div className="min-h-dvh sgs-bg flex flex-col px-4 py-5 safe-pt safe-pb">
-      <div className="max-w-lg mx-auto w-full space-y-4 flex-1 flex flex-col">
+    <div className="min-h-dvh relative flex flex-col px-3.5 py-4 safe-pt safe-pb overflow-y-auto">
+      {/* Full-Screen Battlefield Backdrop */}
+      <img
+        src={BATTLEFIELD_THEMES.chibi.bgUrl}
+        alt=""
+        className="fixed inset-0 w-full h-full object-cover pointer-events-none"
+      />
+      <div className="fixed inset-0 bg-gradient-to-b from-black/55 via-black/40 to-black/75 pointer-events-none" />
+
+      <div className="relative z-10 max-w-lg mx-auto w-full space-y-3.5 flex-1 flex flex-col">
         {/* Identity Banner */}
-        <div className={`rounded-2xl bg-gradient-to-br ${idInfo.color} border p-4 shadow-xl`}>
+        <div className={`rounded-2xl bg-gradient-to-br ${idInfo.color} border p-3.5 shadow-xl backdrop-blur-xs`}>
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               {game.myIdentity === 'lord' ? (
-                <Crown className="w-5 h-5 text-amber-200" />
+                <Crown className="w-4 h-4 text-amber-200" />
               ) : game.myIdentity === 'loyalist' ? (
-                <Shield className="w-5 h-5 text-amber-200" />
+                <Shield className="w-4 h-4 text-amber-200" />
               ) : (
-                <Swords className="w-5 h-5 text-amber-200" />
+                <Swords className="w-4 h-4 text-amber-200" />
               )}
-              <span className="text-xs text-white/80">本局你的隐秘身份</span>
+              <span className="text-xs text-white/85 font-medium">本局隐秘身份</span>
             </div>
-            <span className="font-mono text-xs text-white/75">房号 {game.roomCode}</span>
+            <span className="font-mono text-xs text-white/80">房号 {game.roomCode}</span>
           </div>
-          <div className="font-serif-cn text-2xl font-bold text-white mt-1">{idInfo.name}</div>
-          <p className="text-xs text-white/90 mt-1">{idInfo.goal}</p>
+          <div className="flex items-baseline gap-2.5 mt-1">
+            <span className="font-serif-cn text-2xl font-bold text-white">{idInfo.name}</span>
+            <span className="text-[11px] text-white/90">{idInfo.goal}</span>
+          </div>
         </div>
 
-        {/* Selection Area */}
+        {/* Selection Cards with Full Portraits */}
         {isMyPick && game.generalOptions ? (
-          <div className="space-y-3 flex-1">
-            <div className="text-sm font-serif-cn font-bold text-[#f3ce83]">
-              请选择你的出战武将（点击即确认）
+          <div className="space-y-2.5 flex-1 pb-4">
+            <div className="text-sm font-serif-cn font-bold text-[#ffe08a] text-shadow-strong">
+              点选你的出战武将（即刻登坛点将）
             </div>
             <div className="space-y-2.5">
               {game.generalOptions.map((gen) => {
                 const hp = gen.maxHp + (game.myIdentity === 'lord' ? 1 : 0);
+                const art = getGeneralArt(gen.id);
+                const k = KINGDOM_LABEL[gen.kingdom];
                 return (
                   <button
                     key={gen.id}
                     type="button"
                     onClick={() => onSelect(gen.id)}
-                    className="sgs-panel w-full text-left rounded-2xl p-4 active:scale-[0.98] transition hover:border-[#f3ce83]"
+                    className="sgs-panel w-full text-left rounded-2xl overflow-hidden flex active:scale-[0.98] transition hover:border-[#ffe08a] shadow-xl"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-[#b83227] text-white text-xs font-bold">
-                          {KINGDOM_LABEL[gen.kingdom]}
-                        </span>
-                        <span className="font-serif-cn text-lg font-bold text-[#f5e7cb]">
-                          {gen.name}
-                        </span>
-                        <span className="text-xs text-[#b8a586]">· {gen.title}</span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
-                        {hp} 体力
+                    {/* Left Character Portrait */}
+                    <div className="relative w-[96px] shrink-0 bg-black/50">
+                      <img
+                        src={art.portraitUrl}
+                        alt={gen.name}
+                        className="w-full h-full object-cover object-top min-h-[132px]"
+                      />
+                      <span className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold shadow ${k.cls}`}>
+                        {k.label}
                       </span>
                     </div>
-                    <div className="mt-2.5 space-y-1.5">
-                      {gen.skills.map((sk) => (
-                        <div key={sk.id} className="text-xs leading-relaxed text-[#e6d5b8]">
-                          <span className="inline-block px-1.5 py-0.5 mr-1.5 rounded bg-[#d4a857]/20 text-[#f3ce83] font-bold">
-                            {sk.name}
+
+                    {/* Right Info & Skills */}
+                    <div className="flex-1 p-3 min-w-0 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-baseline gap-1.5 min-w-0">
+                            <span className="font-serif-cn text-lg font-bold text-[#fff3d6] truncate">
+                              {gen.name}
+                            </span>
+                            <span className="text-[11px] text-[#cbb794] truncate">
+                              {gen.title}
+                            </span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-900/75 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold shrink-0">
+                            {hp} 体力
                           </span>
-                          {sk.description}
                         </div>
-                      ))}
+                        <p className="text-[10.5px] text-[#b8a586] mt-0.5 line-clamp-1">
+                          {art.lore}
+                        </p>
+                      </div>
+
+                      <div className="mt-2 space-y-1">
+                        {gen.skills.map((sk) => (
+                          <div key={sk.id} className="text-[11px] leading-snug text-[#f2e4c9]">
+                            <span className="inline-block px-1.5 py-[1px] mr-1 rounded bg-[#d4a857]/25 border border-[#e6be73]/40 text-[#ffe08a] font-bold text-[10px]">
+                              {sk.name}
+                            </span>
+                            {sk.description}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </button>
                 );
@@ -112,35 +145,50 @@ export function GeneralSelectModal({ game, onSelect }: GeneralSelectModalProps) 
             </div>
           </div>
         ) : (
-          <div className="sgs-panel rounded-2xl p-6 text-center space-y-3 my-auto">
-            <div className="font-serif-cn text-lg font-bold text-[#f3ce83]">
+          <div className="sgs-panel rounded-2xl p-5 text-center space-y-4 my-auto">
+            <div className="font-serif-cn text-lg font-bold text-[#ffe08a]">
               {myPlayer?.general
-                ? `你已选定【${myPlayer.general.name}】`
-                : '等待按座次选将'}
+                ? `已点将【${myPlayer.general.name}】，静候开战`
+                : '正在按座次登坛点将'}
             </div>
-            <p className="text-xs text-[#c7b391]">
-              正在等待{' '}
-              <span className="text-[#f3ce83] font-bold">
+            <p className="text-xs text-[#dfd0b4]">
+              等待{' '}
+              <span className="text-[#ffe08a] font-bold">
                 {pickingPlayer ? `${pickingPlayer.seatIndex + 1}号位「${pickingPlayer.nickname}」` : '其他玩家'}
               </span>{' '}
-              选择出战武将...
+              选将中...
             </p>
-            <div className="grid grid-cols-5 gap-1.5 pt-2">
-              {game.players.map((p) => (
-                <div
-                  key={p.playerId}
-                  className={`rounded-lg p-1.5 text-[10px] border ${
-                    p.general
-                      ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
-                      : 'bg-black/30 border-white/10 text-[#9c8a6e]'
-                  }`}
-                >
-                  <div className="truncate font-semibold">{p.nickname}</div>
-                  <div className="mt-0.5 font-serif-cn">
-                    {p.general ? p.general.name : '选将中'}
+            <div className="grid grid-cols-5 gap-1.5 pt-1">
+              {game.players.map((p) => {
+                const art = p.general ? getGeneralArt(p.general.id) : null;
+                return (
+                  <div
+                    key={p.playerId}
+                    className={`rounded-xl overflow-hidden border ${
+                      p.general
+                        ? 'border-emerald-400/60 bg-black/50'
+                        : 'border-white/15 bg-black/35'
+                    }`}
+                  >
+                    <div className="h-14 bg-black/40 flex items-center justify-center overflow-hidden">
+                      {art ? (
+                        <img
+                          src={art.portraitUrl}
+                          alt={p.general?.name}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-[#9c8a6e]">选将中</span>
+                      )}
+                    </div>
+                    <div className="p-1 text-[9.5px]">
+                      <div className="font-serif-cn font-bold text-[#f7eedc] truncate">
+                        {p.general ? p.general.name : `${p.seatIndex + 1}号`}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

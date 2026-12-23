@@ -1,4 +1,5 @@
 import type { CardInstance, CardSuit } from '../../../shared/src/types';
+import { getCardArtUrl } from '../assets/artRegistry';
 
 const SUIT_GLYPH: Record<CardSuit, string> = {
   spade: '♠',
@@ -19,8 +20,10 @@ interface CardTileProps {
   selected?: boolean;
   disabled?: boolean;
   highlight?: boolean;
-  compact?: boolean;
+  size?: 'arena' | 'hand' | 'compact';
+  overlapped?: boolean;
   onClick?: () => void;
+  onSwipeUp?: () => void;
 }
 
 export function CardTile({
@@ -28,81 +31,109 @@ export function CardTile({
   selected = false,
   disabled = false,
   highlight = false,
-  compact = false,
+  size = 'hand',
+  overlapped = false,
   onClick,
+  onSwipeUp,
 }: CardTileProps) {
   const isRed = card.suit === 'heart' || card.suit === 'diamond';
   const rank = RANK_TEXT[card.rank] ?? String(card.rank);
-  const categoryBadge =
+  const artUrl = getCardArtUrl(card);
+
+  const categoryStyle =
     card.category === 'basic'
-      ? { text: '基本', cls: 'bg-[#7d261d] text-[#fff2dc]' }
+      ? { label: '基本', border: 'border-[#c2984e]', tag: 'bg-[#8f241b]/90 text-[#fff3e0]' }
       : card.category === 'trick'
-        ? { text: '锦囊', cls: 'bg-[#2a547e] text-[#ebf4ff]' }
-        : { text: '装备', cls: 'bg-[#2a6b4c] text-[#e7fff3]' };
+        ? { label: '锦囊', border: 'border-[#5a92c9]', tag: 'bg-[#214f7d]/92 text-[#eaf5ff]' }
+        : { label: '装备', border: 'border-[#4da67b]', tag: 'bg-[#1f6343]/92 text-[#e8fff3]' };
+
+  const dimensions =
+    size === 'arena'
+      ? 'w-[72px] h-[104px]'
+      : size === 'compact'
+        ? 'w-[68px] h-[98px]'
+        : 'w-[76px] h-[116px]';
+
+  let touchStartY = 0;
 
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`relative shrink-0 select-none text-left rounded-xl transition-all duration-150 sgs-parchment-card ${
-        compact ? 'w-[74px] h-[104px] p-1.5' : 'w-[84px] h-[122px] p-2'
-      } ${
+      onTouchStart={(e) => {
+        touchStartY = e.touches[0]?.clientY ?? 0;
+      }}
+      onTouchEnd={(e) => {
+        if (!onSwipeUp || disabled) return;
+        const endY = e.changedTouches[0]?.clientY ?? touchStartY;
+        if (touchStartY - endY > 44) {
+          onSwipeUp();
+        }
+      }}
+      className={`relative shrink-0 select-none text-left rounded-[10px] overflow-hidden sgs-card-shell ${categoryStyle.border} ${dimensions} ${
+        overlapped ? '-ml-3 first:ml-0' : ''
+      } transition-all duration-150 ${
         selected
-          ? '-translate-y-3 ring-2 ring-[#f3c460] shadow-[0_12px_24px_rgba(243,196,96,0.45)]'
+          ? '-translate-y-4 z-30 ring-2 ring-[#ffe07d] shadow-[0_14px_26px_rgba(245,194,76,0.6)] scale-[1.04]'
           : highlight
-            ? 'ring-2 ring-emerald-400/80'
-            : ''
-      } ${disabled ? 'opacity-45 grayscale-[30%]' : 'active:scale-95'}`}
+            ? 'ring-2 ring-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.55)] z-20'
+            : 'z-10'
+      } ${disabled ? 'opacity-50 brightness-75 saturate-50' : 'active:scale-95'}`}
     >
-      {/* Top-left suit & rank */}
-      <div
-        className={`flex flex-col items-center leading-none w-5 ${
-          isRed ? 'text-[#b8251e]' : 'text-[#1c1714]'
-        }`}
-      >
-        <span className="text-xs font-extrabold font-mono">{rank}</span>
-        <span className="text-sm leading-none mt-0.5">{SUIT_GLYPH[card.suit]}</span>
-      </div>
-
-      {/* Category pill top-right */}
-      <span
-        className={`absolute top-1.5 right-1.5 px-1 py-0.5 rounded text-[9px] font-bold leading-none ${categoryBadge.cls}`}
-      >
-        {categoryBadge.text}
-      </span>
-
-      {/* Center Calligraphy Name */}
-      <div className="mt-2.5 flex items-center justify-center text-center px-0.5">
+      {/* Left Parchment Strip: Rank, Suit & Vertical Chinese Card Name (matches commercial mobile layout) */}
+      <div className="absolute inset-y-0 left-0 w-[23px] bg-gradient-to-b from-[#faf2df] via-[#f2e4c7] to-[#e4d0a8] border-r border-[#c8a361]/70 flex flex-col items-center pt-1 pb-1 z-10">
         <span
-          className={`font-serif-cn font-bold leading-tight text-[#24160e] ${
-            card.name.length <= 2
-              ? compact
-                ? 'text-xl'
-                : 'text-2xl'
-              : card.name.length <= 4
-                ? 'text-sm'
-                : 'text-[11px]'
+          className={`text-[11px] font-black leading-none font-mono ${
+            isRed ? 'text-[#c4231c]' : 'text-[#1c1614]'
           }`}
         >
-          {card.name}
+          {rank}
         </span>
+        <span
+          className={`text-[11px] leading-none mt-0.5 ${
+            isRed ? 'text-[#c4231c]' : 'text-[#1c1614]'
+          }`}
+        >
+          {SUIT_GLYPH[card.suit]}
+        </span>
+        <div
+          className={`vertical-cn font-serif-cn font-bold text-[#1f130c] mt-1 leading-none tracking-tight ${
+            card.name.length >= 4 ? 'text-[10.5px]' : card.name.length === 3 ? 'text-[11.5px]' : 'text-[13px]'
+          }`}
+        >
+          {card.name.replace(/\s*\([+-]1\)/, '')}
+        </div>
       </div>
 
-      {/* Bottom subtitle for weapon range or short hint */}
-      <div className="absolute bottom-1.5 inset-x-1.5 text-center">
-        {card.attackRange ? (
-          <span className="text-[9px] font-semibold text-[#6e4d26]">
-            射程 {card.attackRange}
-          </span>
-        ) : card.equipSlot === 'plusHorse' ? (
-          <span className="text-[9px] font-semibold text-[#2a6b4c]">防御 +1</span>
-        ) : card.equipSlot === 'minusHorse' ? (
-          <span className="text-[9px] font-semibold text-[#9e2c22]">进攻 -1</span>
-        ) : card.equipSlot === 'armor' ? (
-          <span className="text-[9px] font-semibold text-[#2a547e]">防具</span>
-        ) : null}
+      {/* Right Full-Height Card Artwork */}
+      <div className="absolute inset-y-0 left-[23px] right-0 bg-[#1e1713]">
+        <img
+          src={artUrl}
+          alt={card.name}
+          draggable={false}
+          className="w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/25 pointer-events-none" />
       </div>
+
+      {/* Top-Right Type Seal */}
+      <span
+        className={`absolute top-1 right-1 px-1 py-[1px] rounded text-[8.5px] font-bold leading-none z-10 shadow ${categoryStyle.tag}`}
+      >
+        {categoryStyle.label}
+      </span>
+
+      {/* Bottom Info Badge (Weapon Range / Horse +/-1) */}
+      {(card.attackRange || card.equipSlot === 'plusHorse' || card.equipSlot === 'minusHorse') && (
+        <span className="absolute bottom-1 right-1 px-1 py-[1px] rounded bg-black/72 border border-[#e6be73]/45 text-[8.5px] font-bold text-[#ffdf94] z-10 leading-none">
+          {card.attackRange
+            ? `距${card.attackRange}`
+            : card.equipSlot === 'plusHorse'
+              ? '+1马'
+              : '-1马'}
+        </span>
+      )}
     </button>
   );
 }

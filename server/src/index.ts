@@ -46,6 +46,8 @@ export async function createSanguoshaServer(options?: {
     helmet({
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: false,
+      crossOriginOpenerPolicy: false,
     }),
   );
   app.use(cors({ origin: config.corsOrigin, credentials: true }));

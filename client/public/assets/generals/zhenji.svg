@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 540" width="400" height="540">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#14243d"/>
+      <stop offset="50%" stop-color="#2c4c7a"/>
+      <stop offset="100%" stop-color="#678fc2"/>
+    </linearGradient>
+    <radialGradient id="haloGrad" cx="50%" cy="32%" r="48%">
+      <stop offset="0%" stop-color="#d4ecff" stop-opacity="0.58"/>
+      <stop offset="65%" stop-color="#d4ecff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#d4ecff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hairGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#191c26"/>
+      <stop offset="55%" stop-color="#191c26"/>
+      <stop offset="100%" stop-color="#09090d"/>
+    </linearGradient>
+    <linearGradient id="robeGrad" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#cde0f5"/>
+      <stop offset="65%" stop-color="#cde0f5"/>
+      <stop offset="100%" stop-color="#110e12"/>
+    </linearGradient>
+    <linearGradient id="armorGrad" x1="0" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#f0d38c" stop-opacity="0.35"/>
+      <stop offset="15%" stop-color="#87b2de"/>
+      <stop offset="100%" stop-color="#17141a"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff0ba"/>
+      <stop offset="50%" stop-color="#f0d38c"/>
+      <stop offset="100%" stop-color="#7a541a"/>
+    </linearGradient>
+    <linearGradient id="bladeGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="52%" stop-color="#c2d2e0"/>
+      <stop offset="100%" stop-color="#4c5c6e"/>
+    </linearGradient>
+    <radialGradient id="skinGrad" cx="46%" cy="38%" r="60%">
+      <stop offset="0%" stop-color="#f9e6da"/>
+      <stop offset="72%" stop-color="#f9e6da"/>
+      <stop offset="100%" stop-color="#dfb8a8"/>
+    </radialGradient>
+    <linearGradient id="bottomFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0c0908" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#0c0908" stop-opacity="0.78"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="400" height="540" fill="url(#bgGrad)"/>
+  <rect width="400" height="540" fill="url(#haloGrad)"/>
+  <!-- Painterly distant mountain silhouette -->
+  <path d="M0 375 Q85 310 165 355 T325 325 T400 360 L400 540 L0 540 Z" fill="#0d0b10" opacity="0.24"/>
+  
+        <circle cx="305" cy="105" r="56" fill="#eef6ff" opacity="0.88"/>
+        <circle cx="325" cy="95" r="48" fill="#2c4c7a" opacity="0.85"/>
+        <g opacity="0.65" fill="#d9efff">
+          <ellipse cx="68" cy="190" rx="10" ry="4" transform="rotate(-28 68 190)"/>
+          <ellipse cx="340" cy="260" rx="12" ry="4.5" transform="rotate(24 340 260)"/>
+          <ellipse cx="82" cy="340" rx="9" ry="3.5" transform="rotate(15 82 340)"/>
+        </g>
+
+  
+
+  <!-- Flowing Layered Cape -->
+  <path d="M100 278 C42 342 18 442 10 540 L390 540 C382 442 358 342 300 278 Z" fill="#34639e" opacity="0.9"/>
+  <path d="M110 290 C68 355 48 445 40 540 L360 540 C352 445 332 355 290 290 Z" fill="#000" opacity="0.18"/>
+
+  <path d="M138 128 C114 218 106 318 126 420 L274 420 C294 318 286 218 262 128 Z" fill="url(#hairGrad)"/>
+            <path d="M150 148 C132 230 128 310 142 385" stroke="#42364a" stroke-width="3" fill="none" opacity="0.35"/>
+            <path d="M250 148 C268 230 272 310 258 385" stroke="#42364a" stroke-width="3" fill="none" opacity="0.35"/>
+
+  <!-- Torso & Layered Silk/Armor -->
+  <path d="M92 302 Q200 240 308 302 L330 540 L70 540 Z" fill="url(#robeGrad)" stroke="url(#goldGrad)" stroke-width="2.5"/>
+  <path d="M164 260 L200 356 L236 260 L262 280 L200 404 L138 280 Z" fill="#34639e" stroke="url(#goldGrad)" stroke-width="2.5"/>
+  <path d="M144 316 Q200 292 256 316 L246 454 Q200 480 154 454 Z" fill="url(#armorGrad)" stroke="url(#goldGrad)" stroke-width="2.8"/>
+
+  <!-- Lamellar Armor Scales Detail -->
+  <g stroke="#f0d38c" stroke-width="1.2" opacity="0.45" fill="none">
+    <path d="M160 342 Q200 356 240 342"/><path d="M158 370 Q200 384 242 370"/>
+    <path d="M158 398 Q200 412 242 398"/><path d="M160 426 Q200 440 240 426"/>
+  </g>
+  <circle cx="200" cy="368" r="24" fill="none" stroke="url(#goldGrad)" stroke-width="3.2"/>
+  <circle cx="200" cy="368" r="11" fill="#34639e" stroke="url(#goldGrad)" stroke-width="2"/>
+
+  <!-- Sculpted Pauldrons -->
+  <path d="M84 312 C98 268 152 260 166 294 C144 322 126 356 82 368 Z" fill="url(#armorGrad)" stroke="url(#goldGrad)" stroke-width="3"/>
+  <path d="M316 312 C302 268 248 260 234 294 C256 322 274 356 318 368 Z" fill="url(#armorGrad)" stroke="url(#goldGrad)" stroke-width="3"/>
+
+  <!-- Waist Sash & Jade -->
+  <rect x="146" y="442" width="108" height="20" rx="5" fill="url(#goldGrad)"/>
+  <circle cx="200" cy="452" r="10" fill="#34639e" stroke="#fff4d6" stroke-width="2"/>
+
+  <!-- Neck & Chin Shadow -->
+  <rect x="189" y="218" width="22" height="50" rx="10" fill="url(#skinGrad)"/>
+  <path d="M189 222 Q200 244 211 222 L211 236 Q200 250 189 236 Z" fill="#dfb8a8" opacity="0.5"/>
+
+  <!-- Sculpted Head & Rim Highlight -->
+  <path d="M164 150 C163 186 175 216 200 226 C225 216 237 186 236 150 C235 122 220 112 200 112 C180 112 165 122 164 150 Z" fill="url(#skinGrad)"/>
+  <path d="M164 150 C163 186 175 216 200 226 C225 216 237 186 236 150 C235 122 220 112 200 112 C180 112 165 122 164 150 Z" fill="none" stroke="#d4ecff" stroke-width="1.6" opacity="0.35"/>
+
+  <!-- Layered Hair Crown & Side Locks -->
+  <path d="M154 166 C152 108 248 108 246 166 C238 138 222 128 200 132 C178 128 162 138 154 166 Z" fill="url(#hairGrad)"/>
+  <path d="M155 152 C148 192 152 224 162 246 C158 214 160 186 164 162 Z" fill="url(#hairGrad)"/>
+  <path d="M245 152 C252 192 248 224 238 246 C242 214 240 186 236 162 Z" fill="url(#hairGrad)"/>
+
+  <!-- Nose Bridge & Subtle Face Shading -->
+  <path d="M199 175 L197 192 L203 193" stroke="#dfb8a8" stroke-width="2" fill="none" stroke-linecap="round"/>
+  
+        <path d="M170 163 Q182 155 194 162" stroke="#24161e" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <path d="M206 162 Q218 155 230 163" stroke="#24161e" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <path d="M171 174 Q183 165 193 174 Q183 181 171 174 Z" fill="#fffaf7"/>
+        <circle cx="183" cy="174" r="5" fill="#2c1d2b"/><circle cx="185" cy="172" r="1.8" fill="#ffffff"/>
+        <path d="M169 173 Q182 163 194 173" stroke="#1c1118" stroke-width="2.6" fill="none"/>
+        <path d="M207 174 Q217 165 229 174 Q217 181 207 174 Z" fill="#fffaf7"/>
+        <circle cx="217" cy="174" r="5" fill="#2c1d2b"/><circle cx="219" cy="172" r="1.8" fill="#ffffff"/>
+        <path d="M206 173 Q218 163 231 173" stroke="#1c1118" stroke-width="2.6" fill="none"/>
+        <ellipse cx="172" cy="186" rx="9" ry="4" fill="#f08090" opacity="0.28"/>
+        <ellipse cx="228" cy="186" rx="9" ry="4" fill="#f08090" opacity="0.28"/>
+        <path d="M192 205 Q200 202 208 205 Q200 212 192 205 Z" fill="#d94e67"/>
+  
+  
+  
+        <path d="M158 118 C178 90 222 90 242 118" stroke="#f0d38c" stroke-width="5" fill="none"/>
+        <line x1="140" y1="92" x2="260" y2="112" stroke="#f0d38c" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="144" cy="94" r="6" fill="#9cd3ff"/><circle cx="256" cy="112" r="6" fill="#9cd3ff"/>
+        <circle cx="200" cy="94" r="8" fill="#bfe3ff" stroke="#f0d38c" stroke-width="2"/>
+  
+        <path d="M40 330 C110 290 155 425 255 395 C325 375 365 310 398 330" stroke="#f0d38c" stroke-width="4" fill="none" opacity="0.65"/>
+        <path d="M25 360 C115 320 165 450 270 420 C335 400 370 350 400 365" stroke="#ffffff" stroke-width="9" fill="none" opacity="0.32"/>
+
+  <rect x="0" y="385" width="400" height="155" fill="url(#bottomFade)"/>
+</svg>
