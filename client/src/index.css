@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+:root {
+  --bg-obsidian: #14100d;
+  --bg-lacquer: #1d1612;
+  --bg-panel: #261d17;
+  --bg-parchment: #f4ead5;
+  --gold-primary: #d4a857;
+  --gold-soft: #b88b3d;
+  --vermilion: #b83227;
+  --vermilion-bright: #d94136;
+  --jade: #2e7d5b;
+  --wei-blue: #2f5b8a;
+  --shu-red: #a93226;
+  --wu-green: #2c7a57;
+  --qun-gold: #8c6d2f;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-obsidian);
+  color: var(--bg-parchment);
+  font-family:
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
+    system-ui, -apple-system, sans-serif;
+  overscroll-behavior-y: none;
+}
+
+.font-serif-cn {
+  font-family:
+    "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC",
+    "FangSong", Georgia, serif;
+}
+
+.sgs-bg {
+  background:
+    radial-gradient(ellipse at top, rgba(169, 50, 38, 0.22), transparent 58%),
+    radial-gradient(ellipse at bottom, rgba(212, 168, 87, 0.12), transparent 55%),
+    linear-gradient(180deg, #17120e 0%, #110d0a 100%);
+}
+
+.sgs-panel {
+  background: linear-gradient(180deg, rgba(41, 31, 24, 0.94), rgba(27, 20, 16, 0.96));
+  border: 1px solid rgba(212, 168, 87, 0.28);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(244, 234, 213, 0.08);
+}
+
+.sgs-parchment-card {
+  background: linear-gradient(180deg, #f7eed9 0%, #eadbbf 100%);
+  color: #231811;
+  border: 1px solid #b88b3d;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+}
+
+.sgs-btn-primary {
+  background: linear-gradient(180deg, #c93b2f 0%, #99241b 100%);
+  border: 1px solid rgba(240, 198, 116, 0.55);
+  color: #fff8ea;
+  box-shadow:
+    0 6px 16px rgba(153, 36, 27, 0.35),
+    inset 0 1px 0 rgba(255, 232, 194, 0.3);
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.sgs-btn-primary:active {
+  transform: scale(0.97);
+}
+
+.sgs-btn-gold {
+  background: linear-gradient(180deg, #dfb463 0%, #b48435 100%);
+  border: 1px solid rgba(255, 235, 189, 0.65);
+  color: #1c130c;
+  box-shadow: 0 6px 16px rgba(180, 132, 53, 0.28);
+  transition: transform 0.12s ease;
+}
+
+.sgs-btn-gold:active {
+  transform: scale(0.97);
+}
+
+.sgs-btn-ghost {
+  background: rgba(244, 234, 213, 0.06);
+  border: 1px solid rgba(212, 168, 87, 0.28);
+  color: #f4ead5;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.sgs-btn-ghost:active {
+  transform: scale(0.97);
+  background: rgba(244, 234, 213, 0.12);
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-pt {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+/* Custom thin scrollbars for mobile hand / log lists */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes floatHit {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.85);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.05);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.95);
+  }
+}
+
+.animate-float-hit {
+  animation: floatHit 1.6s ease-out forwards;
+}

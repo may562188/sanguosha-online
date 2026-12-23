@@ -1,0 +1,21 @@
+{
+  "name": "sanguosha-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "三国杀 Online — 移动端优先多人实时联机卡牌对战平台",
+  "scripts": {
+    "install:all": "npm install --prefix server && npm install --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "build:client": "npm run build --prefix client",
+    "build:server": "npm run build --prefix server",
+    "build": "npm run build:client && npm run build:server",
+    "start": "npm run start --prefix server",
+    "test:stage1": "node server/tests/stage1-multiplayer.test.mjs",
+    "test:stage23": "node server/tests/stage2-3-engine-and-ai.test.mjs",
+    "test:all": "npm run test:stage1 && npm run test:stage23"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sanguosha
+      POSTGRES_USER: sanguosha
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sanguosha_change_me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sanguosha"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://sanguosha:${POSTGRES_PASSWORD:-sanguosha_change_me}@postgres:5432/sanguosha
+    volumes:
+      - appdata:/app/data
+
+volumes:
+  pgdata:
+  appdata:
