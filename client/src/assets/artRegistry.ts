@@ -1,5 +1,5 @@
 import type { CardInstance, Kingdom } from '../../../shared/src/types';
-import { INLINE_CARD_ART, INLINE_GENERAL_PORTRAITS } from './inlineArt';
+import { INLINE_CARD_ART } from './inlineArt';
 
 export interface GeneralArtMetadata {
   id: string;
@@ -21,8 +21,6 @@ export const BATTLEFIELD_THEMES = {
     bgUrl: '/assets/bg/chibi.webp',
   },
 } as const;
-
-const p = (id: string) => INLINE_GENERAL_PORTRAITS[id] || `/assets/generals/${id}.svg`;
 
 export const GENERAL_ART_REGISTRY: Record<string, GeneralArtMetadata> = {
   caocao: {
@@ -150,9 +148,9 @@ export const GENERAL_ART_REGISTRY: Record<string, GeneralArtMetadata> = {
     name: '孙权',
     title: '年轻的贤君',
     kingdom: 'wu',
-    portraitUrl: p('sunquan'),
-    avatarUrl: p('sunquan'),
-    artSource: 'custom-guofeng-svg',
+    portraitUrl: '/assets/generals/sunquan.webp',
+    avatarUrl: '/assets/generals/sunquan.webp',
+    artSource: 'ai-painted',
     themeGradient: 'from-[#12382e] via-[#226b54] to-[#0a211b]',
     accentColor: '#67dba5',
     lore: '坐断东南战未休的江东之主，以制衡之术调度全场手牌。',
@@ -162,9 +160,9 @@ export const GENERAL_ART_REGISTRY: Record<string, GeneralArtMetadata> = {
     name: '周瑜',
     title: '大都督',
     kingdom: 'wu',
-    portraitUrl: p('zhouyu'),
-    avatarUrl: p('zhouyu'),
-    artSource: 'custom-guofeng-svg',
+    portraitUrl: '/assets/generals/zhouyu.webp',
+    avatarUrl: '/assets/generals/zhouyu.webp',
+    artSource: 'ai-painted',
     themeGradient: 'from-[#47181c] via-[#9c3227] to-[#260e10]',
     accentColor: '#ff9b5e',
     lore: '雄姿英发、火烧赤壁的江东大都督，英姿焕发反间破敌。',
@@ -174,9 +172,9 @@ export const GENERAL_ART_REGISTRY: Record<string, GeneralArtMetadata> = {
     name: '甘宁',
     title: '锦帆游侠',
     kingdom: 'wu',
-    portraitUrl: p('ganning'),
-    avatarUrl: p('ganning'),
-    artSource: 'custom-guofeng-svg',
+    portraitUrl: '/assets/generals/ganning.webp',
+    avatarUrl: '/assets/generals/ganning.webp',
+    artSource: 'ai-painted',
     themeGradient: 'from-[#112f3d] via-[#225f73] to-[#0a1d26]',
     accentColor: '#76d5eb',
     lore: '百骑劫魏营的锦帆贼出身大将，奇袭破阵令敌防线崩塌。',
@@ -186,9 +184,9 @@ export const GENERAL_ART_REGISTRY: Record<string, GeneralArtMetadata> = {
     name: '吕布',
     title: '武的化身',
     kingdom: 'qun',
-    portraitUrl: p('lvbu'),
-    avatarUrl: p('lvbu'),
-    artSource: 'custom-guofeng-svg',
+    portraitUrl: '/assets/generals/lvbu.webp',
+    avatarUrl: '/assets/generals/lvbu.webp',
+    artSource: 'ai-painted',
     themeGradient: 'from-[#3b1016] via-[#8c1f24] to-[#1f080b]',
     accentColor: '#ff7052',
     lore: '人中吕布、马中赤兔，方天画戟所指天下无双。',
@@ -198,9 +196,9 @@ export const GENERAL_ART_REGISTRY: Record<string, GeneralArtMetadata> = {
     name: '华佗',
     title: '神医',
     kingdom: 'qun',
-    portraitUrl: p('huatuo'),
-    avatarUrl: p('huatuo'),
-    artSource: 'custom-guofeng-svg',
+    portraitUrl: '/assets/generals/huatuo.webp',
+    avatarUrl: '/assets/generals/huatuo.webp',
+    artSource: 'ai-painted',
     themeGradient: 'from-[#1b3b2d] via-[#3c7858] to-[#10241b]',
     accentColor: '#98ebac',
     lore: '悬壶济世的东汉神医，青囊急救妙手回春。',
@@ -210,9 +208,9 @@ export const GENERAL_ART_REGISTRY: Record<string, GeneralArtMetadata> = {
     name: '貂蝉',
     title: '绝世的舞姬',
     kingdom: 'qun',
-    portraitUrl: p('diaochan'),
-    avatarUrl: p('diaochan'),
-    artSource: 'custom-guofeng-svg',
+    portraitUrl: '/assets/generals/diaochan.webp',
+    avatarUrl: '/assets/generals/diaochan.webp',
+    artSource: 'ai-painted',
     themeGradient: 'from-[#4a1a32] via-[#9c365c] to-[#260d1a]',
     accentColor: '#ff9eb8',
     lore: '闭月羞花的倾世红颜，巧施离间令群雄反目。',
