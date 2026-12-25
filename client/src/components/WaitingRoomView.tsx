@@ -54,7 +54,7 @@ export function WaitingRoomView() {
   };
 
   return (
-    <div className="min-h-dvh relative flex flex-col safe-pt safe-pb">
+    <div className="sgs-min-viewport-h relative flex flex-col safe-pt safe-pb safe-px">
       <img
         src="/assets/bg/chibi.webp"
         alt=""

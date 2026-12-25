@@ -29,7 +29,7 @@ class AppErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-dvh sgs-bg flex items-center justify-center p-5 text-center">
+        <div className="sgs-min-viewport-h sgs-bg flex items-center justify-center p-5 text-center">
           <div className="sgs-panel rounded-2xl p-6 max-w-sm w-full space-y-4">
             <h2 className="font-serif-cn text-xl font-bold text-[#f3ce83]">
               页面遇到了一个小波动
@@ -59,11 +59,30 @@ export function App() {
     initSocket();
   }, [initSocket]);
 
+  // Sync real dynamic viewport height (--app-vh) across iOS Safari, Android Chrome, Huawei HarmonyOS & WeChat X5
+  useEffect(() => {
+    const syncVh = () => {
+      const h = window.visualViewport?.height || window.innerHeight;
+      if (h > 0) {
+        document.documentElement.style.setProperty('--app-vh', `${h * 0.01}px`);
+      }
+    };
+    syncVh();
+    window.addEventListener('resize', syncVh);
+    window.addEventListener('orientationchange', syncVh);
+    window.visualViewport?.addEventListener('resize', syncVh);
+    return () => {
+      window.removeEventListener('resize', syncVh);
+      window.removeEventListener('orientationchange', syncVh);
+      window.visualViewport?.removeEventListener('resize', syncVh);
+    };
+  }, []);
+
   return (
     <AppErrorBoundary>
-      <div className="min-h-dvh relative">
+      <div className="sgs-min-viewport-h relative w-full overflow-x-hidden">
         {reconnecting && (
-          <div className="fixed top-0 inset-x-0 z-50 bg-amber-900/95 text-amber-100 text-xs text-center py-1.5 font-medium shadow">
+          <div className="fixed top-0 inset-x-0 z-50 bg-amber-900/95 text-amber-100 text-xs text-center py-1.5 font-medium shadow safe-pt">
             网络波动，正在自动重连并恢复房间状态...
           </div>
         )}

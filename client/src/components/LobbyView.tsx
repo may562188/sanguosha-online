@@ -84,7 +84,7 @@ export function LobbyView() {
   // Step 1: Quick Nickname Entry (Zero registration friction!)
   if (!credential) {
     return (
-      <div className="min-h-dvh relative flex flex-col items-center justify-center px-4 py-6 safe-pt safe-pb overflow-hidden">
+      <div className="sgs-min-viewport-h relative flex flex-col items-center justify-center px-4 py-6 safe-pt safe-pb safe-px overflow-hidden">
         <img
           src="/assets/bg/chibi.webp"
           alt=""
@@ -191,7 +191,7 @@ export function LobbyView() {
 
   // Step 2: Logged-in Lobby
   return (
-    <div className="min-h-dvh relative flex flex-col safe-pt safe-pb">
+    <div className="sgs-min-viewport-h relative flex flex-col safe-pt safe-pb safe-px">
       <img
         src="/assets/bg/chibi.webp"
         alt=""

@@ -4,11 +4,16 @@ import {
   Crown,
   Flame,
   LogOut,
+  Mic,
+  MicOff,
+  Music,
   ScrollText,
   Share2,
   Shield,
   Sparkles,
   Sword,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -20,6 +25,7 @@ import type {
   Kingdom,
 } from '../../../shared/src/types';
 import { BATTLEFIELD_THEMES, getGeneralArt } from '../assets/artRegistry';
+import { audioEngine, type AudioSettings } from '../lib/audioEngine';
 import { useGameStore } from '../store/useGameStore';
 import { CardTile } from './CardTile';
 import { GeneralSelectModal } from './GeneralSelectModal';
@@ -48,6 +54,34 @@ const KINGDOM_BADGE: Record<Kingdom, { label: string; cls: string }> = {
   shu: { label: '蜀', cls: 'bg-[#b33025] text-[#fff2e0] border-[#f5a973]' },
   wu: { label: '吴', cls: 'bg-[#25734f] text-[#e6fff4] border-[#8ce6bd]' },
   qun: { label: '群', cls: 'bg-[#8f6b28] text-[#fff8e0] border-[#f5da89]' },
+};
+
+const SKILL_NAME_TO_ID: Record<string, string> = {
+  奸雄: 'jianxiong',
+  护驾: 'hujia',
+  反馈: 'fankui',
+  鬼才: 'guicai',
+  刚烈: 'ganglie',
+  天妒: 'tiandu',
+  遗计: 'yiji',
+  倾国: 'qingguo',
+  洛神: 'luoshen',
+  仁德: 'rende',
+  激将: 'jijiang',
+  武圣: 'wusheng',
+  咆哮: 'paoxiao',
+  观星: 'guanxing',
+  空城: 'kongcheng',
+  龙胆: 'longdan',
+  制衡: 'zhiheng',
+  英姿: 'yingzi',
+  反间: 'fanjian',
+  奇袭: 'qixi',
+  无双: 'wushuang',
+  急救: 'jijiu',
+  青囊: 'qingnang',
+  离间: 'lijian',
+  闭月: 'biyue',
 };
 
 function isRed(c: CardInstance): boolean {
@@ -80,6 +114,16 @@ function hasSkill(player: ClientPlayerView | undefined, skillId: string): boolea
   return Boolean(player?.general?.skills.some((s) => s.id === skillId));
 }
 
+type FlightOrigin = 'bottom' | 'right' | 'top-right' | 'top-left' | 'left';
+
+const FLIGHT_CLASS: Record<FlightOrigin, string> = {
+  bottom: 'animate-fly-bottom',
+  right: 'animate-fly-right',
+  'top-right': 'animate-fly-top-right',
+  'top-left': 'animate-fly-top-left',
+  left: 'animate-fly-left',
+};
+
 export function GameTableView() {
   const { game, room, credential, sendGameAction, returnToRoomLobby, leaveRoom } =
     useGameStore();
@@ -104,9 +148,11 @@ export function GameTableView() {
   const me = game.players[game.mySeatIndex];
   if (!me) {
     return (
-      <div className="min-h-dvh sgs-bg flex items-center justify-center p-6 text-center">
+      <div className="sgs-min-viewport-h sgs-bg flex items-center justify-center p-6 text-center">
         <div className="sgs-panel rounded-2xl p-5 max-w-sm w-full space-y-3">
-          <div className="font-serif-cn text-lg font-bold text-[#ffe08a]">正在同步座位信息...</div>
+          <div className="font-serif-cn text-lg font-bold text-[#ffe08a]">
+            正在同步座位信息...
+          </div>
           <button
             type="button"
             onClick={() => window.location.reload()}
@@ -163,6 +209,18 @@ interface CenterBanner {
   tone: 'damage' | 'heal' | 'skill' | 'turn';
 }
 
+interface TurnNotice {
+  id: string;
+  isSelf: boolean;
+  name: string;
+  portraitUrl: string;
+}
+
+interface ArenaFlightCard {
+  card: CardInstance;
+  origin: FlightOrigin;
+}
+
 function ActiveBattleTable({
   game,
   me,
@@ -178,13 +236,72 @@ function ActiveBattleTable({
   const [asCardKey, setAsCardKey] = useState<string | null>(null);
   const [showLogs, setShowLogs] = useState(false);
   const [showShare, setShowShare] = useState(false);
-  const [showSkillInfo, setShowSkillInfo] = useState(false);
+  const [showAudioPanel, setShowAudioPanel] = useState(false);
+  const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() =>
+    audioEngine.getSettings(),
+  );
+
+  // Opening ceremony & dealing animation
+  const [showBattleStart, setShowBattleStart] = useState(false);
+  const [isInitialDeal, setIsInitialDeal] = useState(false);
+  const battleCeremonyGameIdRef = useRef<string | null>(null);
+
+  // Turn transition ink-wash banner
+  const [turnNotice, setTurnNotice] = useState<TurnNotice | null>(null);
+  const prevTurnKeyRef = useRef<string | null>(null);
+
+  // Action countdown progress bar (0..100%)
+  const [timerPct, setTimerPct] = useState<number>(100);
+  const turnTimerStartRef = useRef<number>(Date.now());
 
   // Real-time non-blocking Combat VFX state
   const [seatVfx, setSeatVfx] = useState<Record<string, SeatVfxEvent | null>>({});
   const [centerBanner, setCenterBanner] = useState<CenterBanner | null>(null);
+  const [arenaFlights, setArenaFlights] = useState<ArenaFlightCard[]>([]);
   const prevHpRef = useRef<Record<string, number>>({});
   const lastLogIdRef = useRef<string | null>(null);
+  const matchEndPlayedRef = useRef<string | null>(null);
+
+  // Subscribe to audio settings & start battle BGM
+  useEffect(() => {
+    const unsub = audioEngine.subscribe(setAudioSettings);
+    audioEngine.enterBattleMusic();
+    return () => {
+      unsub();
+      audioEngine.leaveBattleMusic();
+    };
+  }, []);
+
+  // Opening "开战!" ceremony + staggered 3D card-flip deal animation
+  useEffect(() => {
+    if (game.stage !== 'playing') return;
+    if (battleCeremonyGameIdRef.current === game.gameId) return;
+    battleCeremonyGameIdRef.current = game.gameId;
+
+    if (game.round <= 1) {
+      setShowBattleStart(true);
+      setIsInitialDeal(true);
+      audioEngine.playBattleStart();
+      const dealSfxTimer = window.setTimeout(() => audioEngine.playDeal(), 280);
+      const hideBannerTimer = window.setTimeout(() => setShowBattleStart(false), 1480);
+      const endDealTimer = window.setTimeout(() => setIsInitialDeal(false), 1200);
+      return () => {
+        window.clearTimeout(dealSfxTimer);
+        window.clearTimeout(hideBannerTimer);
+        window.clearTimeout(endDealTimer);
+      };
+    }
+  }, [game.gameId, game.stage, game.round]);
+
+  // Victory / Defeat fanfare
+  useEffect(() => {
+    if (game.stage !== 'finished' || !game.winner) return;
+    if (matchEndPlayedRef.current === game.gameId) return;
+    matchEndPlayedRef.current = game.gameId;
+    const won = game.winner.winnerPlayerIds.includes(game.myPlayerId);
+    audioEngine.playMatchEnd(won);
+  }, [game.stage, game.winner, game.gameId, game.myPlayerId]);
 
   // Reset local selection whenever phase, turn, or prompt changes
   useEffect(() => {
@@ -192,13 +309,85 @@ function ActiveBattleTable({
     setSelectedTargetIds([]);
     setActiveSkillMode(null);
     setAsCardKey(null);
+    turnTimerStartRef.current = Date.now();
   }, [game.currentTurnSeat, game.phase, game.pendingPrompt?.id, game.stage]);
 
-  // Detect HP deltas for damage shake & heal floating numbers
+  // Turn transition banner ("自己行动" / "【关羽】行动")
+  useEffect(() => {
+    if (game.stage !== 'playing') return;
+    const turnKey = `${game.round}_${game.currentTurnSeat}`;
+    if (prevTurnKeyRef.current === turnKey) return;
+    prevTurnKeyRef.current = turnKey;
+
+    const actor = game.players[game.currentTurnSeat];
+    if (!actor) return;
+    const isSelf = actor.seatIndex === game.mySeatIndex;
+    const art = getGeneralArt(actor.general?.id);
+
+    if (isSelf) {
+      audioEngine.playTurnStart();
+    }
+
+    const notice: TurnNotice = {
+      id: `turn_${turnKey}_${Date.now()}`,
+      isSelf,
+      name: actor.general?.name ?? actor.nickname,
+      portraitUrl: art.portraitUrl,
+    };
+    setTurnNotice(notice);
+    const t = window.setTimeout(() => {
+      setTurnNotice((curr) => (curr?.id === notice.id ? null : curr));
+    }, 1350);
+    return () => window.clearTimeout(t);
+  }, [game.round, game.currentTurnSeat, game.stage, game.players, game.mySeatIndex]);
+
+  // Smooth action countdown progress bar (synced to prompt deadline or 30s turn window)
+  const prompt = game.pendingPrompt;
+  const isMyPrompt = Boolean(prompt && prompt.targetPlayerId === game.myPlayerId);
+  const isMyPlayTurn =
+    game.stage === 'playing' &&
+    !prompt &&
+    game.currentTurnSeat === game.mySeatIndex &&
+    game.phase === 'play' &&
+    me.alive;
+
+  useEffect(() => {
+    if (!isMyPrompt && !isMyPlayTurn) {
+      setTimerPct(100);
+      return;
+    }
+    const deadline = isMyPrompt && prompt?.deadlineAt ? prompt.deadlineAt : null;
+    const totalMs = deadline ? Math.max(4000, deadline - Date.now()) : 30000;
+    const started = Date.now();
+
+    const tick = () => {
+      const now = Date.now();
+      const left = deadline ? Math.max(0, deadline - now) : Math.max(0, totalMs - (now - started));
+      setTimerPct(Math.max(0, Math.min(100, (left / totalMs) * 100)));
+    };
+    tick();
+    const timer = window.setInterval(tick, 120);
+    return () => window.clearInterval(timer);
+  }, [isMyPrompt, isMyPlayTurn, prompt?.id, prompt?.deadlineAt, game.currentTurnSeat, game.round]);
+
+  // Helper to resolve which seat direction a player sits in relative to self
+  const getPlayerOrigin = (playerId?: string): FlightOrigin => {
+    if (!playerId || playerId === me.playerId) return 'bottom';
+    const idx = game.players.findIndex((p) => p.playerId === playerId);
+    if (idx === -1) return 'bottom';
+    const offset = (idx - game.mySeatIndex + game.players.length) % game.players.length;
+    if (offset === 1) return 'right';
+    if (offset === 2) return 'top-right';
+    if (offset === 3) return 'top-left';
+    return 'left';
+  };
+
+  // Detect HP deltas for damage blade-slash shake & heal emerald ring + SFX
   useEffect(() => {
     const prev = prevHpRef.current;
     const nextVfx: Record<string, SeatVfxEvent> = {};
-    let changed = false;
+    let hasDamage = false;
+    let hasHeal = false;
 
     for (const p of game.players) {
       const oldHp = prev[p.playerId];
@@ -209,12 +398,16 @@ function ActiveBattleTable({
           kind: diff < 0 ? 'damage' : 'heal',
           text: diff < 0 ? `${diff}` : `+${diff}`,
         };
-        changed = true;
+        if (diff < 0) hasDamage = true;
+        else hasHeal = true;
       }
       prev[p.playerId] = p.hp;
     }
 
-    if (changed) {
+    if (hasDamage) audioEngine.playDamage();
+    else if (hasHeal) audioEngine.playHeal();
+
+    if (hasDamage || hasHeal) {
       setSeatVfx((curr) => ({ ...curr, ...nextVfx }));
       const timer = window.setTimeout(() => {
         setSeatVfx((curr) => {
@@ -224,23 +417,29 @@ function ActiveBattleTable({
           }
           return copy;
         });
-      }, 1450);
+      }, 1500);
       return () => window.clearTimeout(timer);
     }
   }, [game.players]);
 
-  // Detect new battle logs for skill & combat callout banners
+  // Detect new battle logs for directional card flight, VFX, SFX, and voice lines
   useEffect(() => {
     const latest = game.logs[game.logs.length - 1];
     if (!latest || latest.id === lastLogIdRef.current) return;
     lastLogIdRef.current = latest.id;
 
     let banner: CenterBanner | null = null;
+
     if (latest.type === 'skill') {
       const match = latest.text.match(/「([^」]+)」/);
+      const skillName = match ? match[1] : '技能';
+      const skillId = SKILL_NAME_TO_ID[skillName] || '';
+      audioEngine.playSkill();
+      if (skillId) audioEngine.speakSkill(skillId);
+
       banner = {
         id: latest.id,
-        title: match ? `发动 · ${match[1]}` : '武将技能触发',
+        title: `发动 · ${skillName}`,
         subtitle: latest.text,
         tone: 'skill',
       };
@@ -248,7 +447,7 @@ function ActiveBattleTable({
         const vfxItem: SeatVfxEvent = {
           id: `sk_${latest.id}`,
           kind: 'skill',
-          text: match ? match[1] : '技能',
+          text: skillName,
         };
         setSeatVfx((curr) => ({ ...curr, [latest.actorId!]: vfxItem }));
         window.setTimeout(() => {
@@ -260,15 +459,76 @@ function ActiveBattleTable({
         }, 1450);
       }
     } else if (latest.type === 'action' && latest.card) {
-      if (['nanman', 'wanjian', 'juedou', 'taoyuan', 'wugu', 'wuzhong'].includes(latest.card.key)) {
+      const card = latest.card;
+      const origin = getPlayerOrigin(latest.actorId);
+
+      setArenaFlights((prev) => {
+        if (prev.some((f) => f.card.id === card.id)) return prev;
+        return [...prev.slice(-2), { card, origin }];
+      });
+
+      if (card.key === 'slash') {
+        audioEngine.playSlash();
+        audioEngine.speakCard('slash');
+      } else if (card.key === 'dodge') {
+        audioEngine.playDodge();
+        audioEngine.speakCard('dodge');
+        if (latest.actorId) {
+          const vfxItem: SeatVfxEvent = {
+            id: `dg_${latest.id}`,
+            kind: 'dodge',
+            text: '闪避',
+          };
+          setSeatVfx((curr) => ({ ...curr, [latest.actorId!]: vfxItem }));
+          window.setTimeout(() => {
+            setSeatVfx((curr) =>
+              curr[latest.actorId!]?.id === vfxItem.id
+                ? { ...curr, [latest.actorId!]: null }
+                : curr,
+            );
+          }, 1200);
+        }
+      } else if (card.key === 'peach') {
+        audioEngine.playHeal();
+        audioEngine.speakCard('peach');
+      } else if (card.category === 'equip') {
+        audioEngine.playEquip();
+        if (latest.actorId) {
+          const vfxItem: SeatVfxEvent = {
+            id: `eq_${latest.id}`,
+            kind: 'equip',
+            text: `装备 ${card.name}`,
+          };
+          setSeatVfx((curr) => ({ ...curr, [latest.actorId!]: vfxItem }));
+          window.setTimeout(() => {
+            setSeatVfx((curr) =>
+              curr[latest.actorId!]?.id === vfxItem.id
+                ? { ...curr, [latest.actorId!]: null }
+                : curr,
+            );
+          }, 1300);
+        }
+      } else if (card.category === 'trick') {
+        audioEngine.playTrick();
+        audioEngine.speakCard(card.key);
+      } else {
+        audioEngine.playCardPlay();
+      }
+
+      if (
+        ['nanman', 'wanjian', 'juedou', 'taoyuan', 'wugu', 'wuzhong', 'shandian'].includes(
+          card.key,
+        )
+      ) {
         banner = {
           id: latest.id,
-          title: `【${latest.card.name}】`,
+          title: `【${card.name}】`,
           subtitle: latest.text,
-          tone: latest.card.key === 'taoyuan' ? 'heal' : 'skill',
+          tone: card.key === 'taoyuan' ? 'heal' : 'skill',
         };
       }
     } else if (latest.type === 'death') {
+      audioEngine.playDeath();
       banner = {
         id: latest.id,
         title: '武将阵亡',
@@ -286,15 +546,13 @@ function ActiveBattleTable({
     }
   }, [game.logs]);
 
+  // Sync arena cards fallback if discardTop changes without an action log card
+  const displayArenaFlights = useMemo<ArenaFlightCard[]>(() => {
+    if (arenaFlights.length > 0) return arenaFlights.slice(-3);
+    return game.discardTop.slice(-2).map((card) => ({ card, origin: 'bottom' as FlightOrigin }));
+  }, [arenaFlights, game.discardTop]);
+
   const myHand = me.hand ?? [];
-  const prompt = game.pendingPrompt;
-  const isMyPrompt = Boolean(prompt && prompt.targetPlayerId === game.myPlayerId);
-  const isMyPlayTurn =
-    game.stage === 'playing' &&
-    !prompt &&
-    game.currentTurnSeat === game.mySeatIndex &&
-    game.phase === 'play' &&
-    me.alive;
 
   // Clockwise 4 opponents:
   // [0] = Right Flank (下家, seat+1)
@@ -360,7 +618,17 @@ function ActiveBattleTable({
       return hasSkill(me, 'longdan') || (hasSkill(me, 'wusheng') && isRed(card));
     }
     if (card.key === 'wuxie') {
-      return (hasSkill(me, 'wusheng') && isRed(card)) || (hasSkill(me, 'qixi') && isBlack(card));
+      return (
+        (hasSkill(me, 'wusheng') && isRed(card)) || (hasSkill(me, 'qixi') && isBlack(card))
+      );
+    }
+    if (card.key === 'peach' && me.hp >= me.maxHp) {
+      return (
+        (hasSkill(me, 'wusheng') && isRed(card)) || (hasSkill(me, 'qixi') && isBlack(card))
+      );
+    }
+    if (card.key === 'slash' && me.slashUsedThisTurn >= 1 && !unlimitedSlash) {
+      return hasSkill(me, 'qixi') && isBlack(card);
     }
     return true;
   };
@@ -373,21 +641,24 @@ function ActiveBattleTable({
   const effectiveKey = asCardKey || primaryCard?.key || null;
 
   const targetRequirement = useMemo(() => {
-    if (!isMyPlayTurn) return { needed: 0, allowSelf: false };
-    if (activeSkillMode === 'rende' || activeSkillMode === 'fanjian') {
-      return { needed: 1, allowSelf: false };
+    if (!isMyPlayTurn) return { needed: 0, allowSelf: false, tone: 'attack' as const };
+    if (activeSkillMode === 'rende') {
+      return { needed: 1, allowSelf: false, tone: 'support' as const };
+    }
+    if (activeSkillMode === 'fanjian') {
+      return { needed: 1, allowSelf: false, tone: 'attack' as const };
     }
     if (activeSkillMode === 'qingnang') {
-      return { needed: 1, allowSelf: true };
+      return { needed: 1, allowSelf: true, tone: 'support' as const };
     }
     if (activeSkillMode === 'lijian') {
-      return { needed: 2, allowSelf: false };
+      return { needed: 2, allowSelf: false, tone: 'attack' as const };
     }
-    if (!effectiveKey) return { needed: 0, allowSelf: false };
+    if (!effectiveKey) return { needed: 0, allowSelf: false, tone: 'attack' as const };
     if (['slash', 'guohe', 'shunshou', 'juedou', 'lebusishu'].includes(effectiveKey)) {
-      return { needed: 1, allowSelf: false };
+      return { needed: 1, allowSelf: false, tone: 'attack' as const };
     }
-    return { needed: 0, allowSelf: false };
+    return { needed: 0, allowSelf: false, tone: 'attack' as const };
   }, [isMyPlayTurn, activeSkillMode, effectiveKey]);
 
   const isTargetValid = (target: ClientPlayerView): boolean => {
@@ -464,7 +735,6 @@ function ActiveBattleTable({
 
   const handleSwipeUpCard = (card: CardInstance) => {
     if (!isCardEligible(card)) return;
-    // Quick swipe-up auto-plays self/AOE/equip cards or single-card prompt responses!
     if (isMyPrompt && prompt && prompt.type !== 'discard_cards') {
       void sendGameAction({
         type: 'respond_prompt',
@@ -548,6 +818,8 @@ function ActiveBattleTable({
   ]);
 
   const handleConfirm = async () => {
+    audioEngine.unlock();
+    audioEngine.playClick();
     if (isMyPrompt && prompt) {
       if (prompt.type === 'discard_cards') {
         await sendGameAction({
@@ -592,73 +864,207 @@ function ActiveBattleTable({
     }
   };
 
-  const activeSkills = (me.general?.skills ?? []).filter((s) => s.type === 'active');
+  const mySkills = me.general?.skills ?? [];
   const latestLog = game.logs[game.logs.length - 1];
   const currentActor = game.players[game.currentTurnSeat];
   const myArt = getGeneralArt(me.general?.id);
   const myKingdom = KINGDOM_BADGE[me.general?.kingdom ?? myArt.kingdom];
   const myVfx = seatVfx[me.playerId] ?? null;
 
-  // Show up to 2 most recently played cards in the center battlefield arena!
-  const arenaCards = game.discardTop.slice(-2);
+  const inspectedPlayer = inspectedPlayerId
+    ? game.players.find((p) => p.playerId === inspectedPlayerId) ?? null
+    : null;
+
+  const anyAudioOn =
+    audioSettings.bgmEnabled || audioSettings.sfxEnabled || audioSettings.voiceEnabled;
+
+  // Dynamic hint text right under the countdown bar (just like the video!)
+  const hintLine = useMemo(() => {
+    if (isMyPrompt && prompt) return prompt.promptText;
+    if (!isMyPlayTurn) {
+      return prompt
+        ? `等待【${game.players.find((p) => p.playerId === prompt.targetPlayerId)?.general?.name ?? '玩家'}】响应...`
+        : `【${currentActor?.general?.name ?? currentActor?.nickname}】行动中...`;
+    }
+    if (activeSkillMode === 'zhiheng') return '请选择任意张手牌弃置并摸等量新牌';
+    if (activeSkillMode === 'rende') return '请选择手牌并点选 1 名其他角色交给对方';
+    if (activeSkillMode === 'qingnang') return '请选 1 张手牌并点选 1 名已受伤角色回复体力';
+    if (activeSkillMode === 'fanjian') return '请点选 1 名其他角色发动反间';
+    if (activeSkillMode === 'lijian') return '请弃置 1 张牌并依次点选 2 名男性角色决斗';
+    if (primaryCard && targetRequirement.needed > 0 && selectedTargetIds.length < targetRequirement.needed) {
+      return `请选择【${asCardKey === 'slash' ? '杀' : asCardKey === 'guohe' ? '过河拆桥' : primaryCard.name}】的目标`;
+    }
+    if (primaryCard) return `【${primaryCard.name}】${primaryCard.description}`;
+    return '当前应当你出牌了（点击或上滑出牌）';
+  }, [
+    isMyPrompt,
+    prompt,
+    isMyPlayTurn,
+    game.players,
+    currentActor,
+    activeSkillMode,
+    primaryCard,
+    targetRequirement.needed,
+    selectedTargetIds.length,
+    asCardKey,
+  ]);
 
   return (
-    <div className="sgs-viewport-h relative flex flex-col overflow-hidden select-none">
-      {/* FULL-SCREEN PAINTED THREE KINGDOMS BATTLEFIELD SCENE */}
+    <div className="sgs-viewport-h relative flex flex-col overflow-hidden select-none w-full">
+      {/* FULL-BLEED EDGE-TO-EDGE THREE KINGDOMS BATTLEFIELD SCENE (Zero black bars on all screens!) */}
       <img
         src={BATTLEFIELD_THEMES.chibi.bgUrl}
         alt="三国赤壁战场"
         draggable={false}
-        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+        className="fixed inset-0 w-full h-full object-cover pointer-events-none"
       />
-      {/* Atmospheric vignette keeping landscape bright in center & HUD crisp at top/bottom */}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/42 via-black/12 to-black/78 pointer-events-none" />
+      <div className="fixed inset-0 bg-gradient-to-b from-black/44 via-black/10 to-black/80 pointer-events-none" />
 
-      {/* 1. Minimalist Floating Top HUD */}
-      <header className="relative z-20 px-2.5 pt-1.5 pb-1 flex items-center justify-between gap-2 safe-pt shrink-0">
+      {/* 1. MINIMALIST FLOATING TOP HUD */}
+      <header className="relative z-30 px-2.5 pt-1.5 pb-1 flex items-center justify-between gap-1.5 safe-pt safe-px max-w-3xl mx-auto w-full shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
-            onClick={() => void leaveRoom()}
-            className="sgs-glass px-2 py-1 rounded-lg text-[10.5px] font-semibold text-[#fff3dc] flex items-center gap-1 active:scale-95"
+            onClick={() => {
+              audioEngine.playClick();
+              void leaveRoom();
+            }}
+            className="sgs-glass px-2 py-1 rounded-lg text-[10.5px] font-semibold text-[#fff3dc] flex items-center gap-1 active:scale-95 shrink-0"
             aria-label="退出房间"
           >
             <LogOut className="w-3 h-3 text-[#ff9f94]" /> 退出
           </button>
-          <div className="sgs-glass px-2.5 py-1 rounded-lg flex items-center gap-2 text-[10.5px]">
-            <span className="font-bold text-[#ffe08a]">第{game.round}轮</span>
-            <span className="text-[#f4ead5]">{PHASE_LABEL[game.phase] || game.phase}</span>
-            <span className="text-[#cbb897] font-mono">牌{game.deckCount}</span>
+          <div className="sgs-glass px-2 min-[380px]:px-2.5 py-1 rounded-lg flex items-center gap-1.5 min-[380px]:gap-2 text-[10px] min-[380px]:text-[10.5px] truncate">
+            <span className="font-bold text-[#ffe08a] shrink-0">第{game.round}轮</span>
+            <span className="text-[#f4ead5] shrink-0">{PHASE_LABEL[game.phase] || game.phase}</span>
+            <span className="text-[#cbb897] font-mono shrink-0">牌{game.deckCount}</span>
           </div>
           {game.round >= 15 && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-[#c4281d]/90 border border-[#ffd08a] text-[10px] text-white font-bold animate-pulse shrink-0">
+            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-[#c4281d]/90 border border-[#ffd08a] text-[9.5px] text-white font-bold animate-pulse shrink-0">
               <Flame className="w-3 h-3" /> 血战+1
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 relative">
           <button
             type="button"
-            onClick={() => setShowLogs(true)}
+            onClick={() => {
+              audioEngine.unlock();
+              audioEngine.playClick();
+              setShowAudioPanel((v) => !v);
+            }}
+            className={`sgs-glass p-1.5 rounded-lg active:scale-95 ${
+              anyAudioOn ? 'text-[#ffe08a]' : 'text-[#9e9280]'
+            }`}
+            aria-label="声音与背景音乐设置"
+          >
+            {anyAudioOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playClick();
+              setShowLogs(true);
+            }}
             className="sgs-glass px-2 py-1 rounded-lg text-[10.5px] font-semibold text-[#fff3dc] flex items-center gap-1 active:scale-95"
           >
             <ScrollText className="w-3 h-3 text-[#ffe08a]" /> 战报
           </button>
+
           <button
             type="button"
-            onClick={() => setShowShare(true)}
+            onClick={() => {
+              audioEngine.playClick();
+              setShowShare(true);
+            }}
             className="sgs-glass p-1.5 rounded-lg text-[#ffe08a] active:scale-95"
             aria-label="分享房间"
           >
             <Share2 className="w-3.5 h-3.5" />
           </button>
+
+          {/* Compact Audio Popover (BGM / SFX / General Voice) */}
+          {showAudioPanel && (
+            <div className="absolute right-0 top-9 w-48 sgs-panel rounded-2xl p-3 space-y-2 shadow-2xl z-50">
+              <div className="flex items-center justify-between border-b border-[#e0b45c]/25 pb-1.5">
+                <span className="font-serif-cn text-xs font-bold text-[#ffe08a]">声音设置</span>
+                <button
+                  type="button"
+                  onClick={() => setShowAudioPanel(false)}
+                  className="text-[#cbb897] p-0.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => audioEngine.setBgmEnabled(!audioSettings.bgmEnabled)}
+                className="w-full flex items-center justify-between text-xs py-1 px-1.5 rounded-lg hover:bg-white/5"
+              >
+                <span className="flex items-center gap-1.5 text-[#f4ead5]">
+                  <Music className="w-3.5 h-3.5 text-[#ffe08a]" /> 古风 BGM
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    audioSettings.bgmEnabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-white/10 text-[#9c8a6e]'
+                  }`}
+                >
+                  {audioSettings.bgmEnabled ? '开' : '关'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => audioEngine.setSfxEnabled(!audioSettings.sfxEnabled)}
+                className="w-full flex items-center justify-between text-xs py-1 px-1.5 rounded-lg hover:bg-white/5"
+              >
+                <span className="flex items-center gap-1.5 text-[#f4ead5]">
+                  <Volume2 className="w-3.5 h-3.5 text-[#ffe08a]" /> 战斗音效
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    audioSettings.sfxEnabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-white/10 text-[#9c8a6e]'
+                  }`}
+                >
+                  {audioSettings.sfxEnabled ? '开' : '关'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => audioEngine.setVoiceEnabled(!audioSettings.voiceEnabled)}
+                className="w-full flex items-center justify-between text-xs py-1 px-1.5 rounded-lg hover:bg-white/5"
+              >
+                <span className="flex items-center gap-1.5 text-[#f4ead5]">
+                  {audioSettings.voiceEnabled ? (
+                    <Mic className="w-3.5 h-3.5 text-[#ffe08a]" />
+                  ) : (
+                    <MicOff className="w-3.5 h-3.5 text-[#9c8a6e]" />
+                  )}
+                  武将台词
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    audioSettings.voiceEnabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-white/10 text-[#9c8a6e]'
+                  }`}
+                >
+                  {audioSettings.voiceEnabled ? '开' : '关'}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* 2. RING BATTLEFIELD STAGE (Top 2 Far Opponents + Middle Left/Center-Cards/Right) */}
-      <main className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-2 py-1">
-        {/* Top Row: 2 Far Opponents (Seat +3 Left, Seat +2 Right) */}
+      {/* 2. RING BATTLEFIELD STAGE */}
+      <main className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-2 py-0.5 max-w-3xl mx-auto w-full safe-px">
+        {/* Top Row: 2 Far Opponents */}
         <div className="flex items-start justify-around gap-3 pt-0.5">
           {topLeft && (
             <PlayerSeatCard
@@ -668,9 +1074,11 @@ function ActiveBattleTable({
               isPromptTarget={prompt?.targetPlayerId === topLeft.playerId}
               isSelectable={isTargetValid(topLeft)}
               isSelectedTarget={selectedTargetIds.includes(topLeft.playerId)}
+              targetTone={targetRequirement.tone}
               distance={computeDistance(game.players, me.playerId, topLeft.playerId)}
               vfx={seatVfx[topLeft.playerId] ?? null}
               onSelect={() => handleToggleTarget(topLeft.playerId)}
+              onInspect={() => setInspectedPlayerId(topLeft.playerId)}
             />
           )}
           {topRight && (
@@ -681,14 +1089,16 @@ function ActiveBattleTable({
               isPromptTarget={prompt?.targetPlayerId === topRight.playerId}
               isSelectable={isTargetValid(topRight)}
               isSelectedTarget={selectedTargetIds.includes(topRight.playerId)}
+              targetTone={targetRequirement.tone}
               distance={computeDistance(game.players, me.playerId, topRight.playerId)}
               vfx={seatVfx[topRight.playerId] ?? null}
               onSelect={() => handleToggleTarget(topRight.playerId)}
+              onInspect={() => setInspectedPlayerId(topRight.playerId)}
             />
           )}
         </div>
 
-        {/* Middle Ring: Left Flank Seat + CENTRAL ILLUSTRATED PLAYED CARDS + Right Flank Seat */}
+        {/* Middle Ring: Left Flank Seat + DIRECTIONAL FLYING PLAYED CARDS + Right Flank Seat */}
         <div className="flex items-center justify-between gap-1 my-auto">
           {leftFlank && (
             <PlayerSeatCard
@@ -698,33 +1108,41 @@ function ActiveBattleTable({
               isPromptTarget={prompt?.targetPlayerId === leftFlank.playerId}
               isSelectable={isTargetValid(leftFlank)}
               isSelectedTarget={selectedTargetIds.includes(leftFlank.playerId)}
+              targetTone={targetRequirement.tone}
               distance={computeDistance(game.players, me.playerId, leftFlank.playerId)}
               vfx={seatVfx[leftFlank.playerId] ?? null}
               onSelect={() => handleToggleTarget(leftFlank.playerId)}
+              onInspect={() => setInspectedPlayerId(leftFlank.playerId)}
             />
           )}
 
-          {/* Center Battlefield Arena: Real Played Cards + Live Action Bubble */}
+          {/* Center Battlefield Arena: Directional Flying Played Cards + Live Log Subtitle */}
           <div className="flex-1 min-w-0 flex flex-col items-center justify-center gap-1.5 px-1">
-            {arenaCards.length > 0 ? (
-              <div className="flex items-center justify-center gap-1.5">
-                {arenaCards.map((c) => (
-                  <div key={c.id} className="animate-card-pop">
-                    <CardTile card={c} size="arena" />
-                  </div>
-                ))}
+            {displayArenaFlights.length > 0 ? (
+              <div className="flex items-center justify-center">
+                {displayArenaFlights.map((item, idx) => {
+                  const isNewest = idx === displayArenaFlights.length - 1;
+                  return (
+                    <div
+                      key={item.card.id}
+                      className={`${FLIGHT_CLASS[item.origin]} ${
+                        idx > 0 ? '-ml-5 min-[380px]:-ml-4' : ''
+                      } ${isNewest ? 'z-20 scale-[1.03]' : 'z-10 opacity-85 scale-[0.93]'}`}
+                    >
+                      <CardTile card={item.card} size="arena" />
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div className="sgs-glass rounded-xl px-3 py-2 text-center">
-                <div className="font-serif-cn text-xs font-bold text-[#ffe08a]">
-                  五人身份场
-                </div>
+                <div className="font-serif-cn text-xs font-bold text-[#ffe08a]">五人身份场</div>
                 <div className="text-[10px] text-[#e8d9be] mt-0.5">战鼓已擂响</div>
               </div>
             )}
 
             {/* Compact Live Log Pill */}
-            <div className="max-w-[178px] rounded-full bg-black/62 border border-[#e6be73]/35 px-2.5 py-1 text-center backdrop-blur-xs">
+            <div className="max-w-[175px] min-[380px]:max-w-[200px] md:max-w-[280px] rounded-full bg-black/65 border border-[#e6be73]/35 px-2.5 py-1 text-center backdrop-blur-xs">
               <p
                 key={latestLog?.id}
                 className={`text-[10px] leading-tight line-clamp-2 ${
@@ -750,18 +1168,45 @@ function ActiveBattleTable({
               isPromptTarget={prompt?.targetPlayerId === rightFlank.playerId}
               isSelectable={isTargetValid(rightFlank)}
               isSelectedTarget={selectedTargetIds.includes(rightFlank.playerId)}
+              targetTone={targetRequirement.tone}
               distance={computeDistance(game.players, me.playerId, rightFlank.playerId)}
               vfx={seatVfx[rightFlank.playerId] ?? null}
               onSelect={() => handleToggleTarget(rightFlank.playerId)}
+              onInspect={() => setInspectedPlayerId(rightFlank.playerId)}
             />
           )}
         </div>
 
+        {/* Turn Transition Ink-Wash Banner ("自己行动" / "【武将】行动", like 00:39 & 01:03!) */}
+        {turnNotice && !showBattleStart && (
+          <div
+            key={turnNotice.id}
+            className="absolute inset-x-4 top-[36%] -translate-y-1/2 z-30 pointer-events-none flex justify-center"
+          >
+            <div
+              className={`animate-turn-banner flex items-center gap-2.5 px-4 py-1.5 rounded-full border shadow-2xl backdrop-blur-md ${
+                turnNotice.isSelf
+                  ? 'bg-gradient-to-r from-[#134733]/92 via-[#1e6e4d]/95 to-[#134733]/92 border-[#8ff7c5]'
+                  : 'bg-gradient-to-r from-[#291a10]/90 via-[#4a2e19]/92 to-[#291a10]/90 border-[#e6be73]/70'
+              }`}
+            >
+              <img
+                src={turnNotice.portraitUrl}
+                alt=""
+                className="w-7 h-7 rounded-full object-cover object-top border border-[#ffe08a]"
+              />
+              <span className="font-serif-cn text-sm font-black tracking-wider text-[#fff7e3] text-shadow-strong">
+                {turnNotice.isSelf ? '自己行动' : `【${turnNotice.name}】行动`}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Dramatic Skill / Trick / Death Banner Overlay */}
-        {centerBanner && (
+        {centerBanner && !showBattleStart && (
           <div
             key={centerBanner.id}
-            className="absolute inset-x-4 top-[44%] -translate-y-1/2 z-30 pointer-events-none flex justify-center"
+            className="absolute inset-x-4 top-[48%] -translate-y-1/2 z-30 pointer-events-none flex justify-center"
           >
             <div
               className={`animate-skill-banner px-5 py-2 rounded-2xl border-2 shadow-2xl text-center backdrop-blur-sm ${
@@ -779,10 +1224,24 @@ function ActiveBattleTable({
           </div>
         )}
 
+        {/* Opening Ceremony "开战" Splash (like 00:23 in video!) */}
+        {showBattleStart && (
+          <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/28">
+            <div className="animate-battle-start text-center px-8 py-4 rounded-3xl bg-gradient-to-r from-transparent via-[#7a1c12]/88 to-transparent border-y-2 border-[#ffe08a]/85 shadow-[0_0_50px_rgba(245,180,66,0.65)]">
+              <div className="font-serif-cn text-5xl font-black tracking-[0.3em] text-transparent bg-clip-text bg-gradient-to-b from-[#fff9db] via-[#f7cd63] to-[#cc7a18] drop-shadow-[0_4px_12px_rgba(0,0,0,0.95)] pl-[0.3em]">
+                开战
+              </div>
+              <div className="text-xs font-serif-cn tracking-[0.25em] text-[#ffebb8] mt-1">
+                五人身份场 · 逐鹿中原
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Wugu Card Picker Modal Overlay */}
         {isMyPrompt && prompt?.type === 'wugu_choose' && prompt.candidateCards && (
           <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 z-30">
-            <div className="sgs-panel rounded-2xl p-3.5 space-y-2.5 shadow-2xl">
+            <div className="sgs-panel rounded-2xl p-3.5 space-y-2.5 shadow-2xl max-w-md mx-auto">
               <div className="text-xs font-bold text-[#ffe08a] text-center">
                 【五谷丰登】点选 1 张牌收入手牌
               </div>
@@ -808,135 +1267,51 @@ function ActiveBattleTable({
         )}
       </main>
 
-      {/* 3. FLOATING ACTION & SKILL CONTROL BAR (Right above Hand & Self Portrait) */}
-      <section className="relative z-20 px-2.5 pb-1.5 shrink-0 space-y-1">
-        {/* Selected card description + skill conversion toggles */}
-        {primaryCard && (
-          <div className="sgs-glass rounded-xl px-2.5 py-1 text-[10.5px] text-[#f5e7cb] flex items-center justify-between gap-2">
-            <span className="line-clamp-1 flex-1">
-              <strong className="text-[#ffe08a]">【{primaryCard.name}】</strong>
-              {primaryCard.description}
-            </span>
-            <div className="flex gap-1 shrink-0">
-              {isMyPlayTurn &&
-                hasSkill(me, 'wusheng') &&
-                isRed(primaryCard) &&
-                primaryCard.key !== 'slash' && (
-                  <button
-                    type="button"
-                    onClick={() => setAsCardKey(asCardKey === 'slash' ? null : 'slash')}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      asCardKey === 'slash'
-                        ? 'bg-[#c93b2f] text-white'
-                        : 'bg-[#d4a857]/30 text-[#ffe08a]'
-                    }`}
-                  >
-                    武圣当杀
-                  </button>
-                )}
-              {isMyPlayTurn && hasSkill(me, 'longdan') && primaryCard.key === 'dodge' && (
-                <button
-                  type="button"
-                  onClick={() => setAsCardKey(asCardKey === 'slash' ? null : 'slash')}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    asCardKey === 'slash'
-                      ? 'bg-[#c93b2f] text-white'
-                      : 'bg-[#d4a857]/30 text-[#ffe08a]'
-                  }`}
-                >
-                  龙胆当杀
-                </button>
-              )}
-              {isMyPlayTurn &&
-                hasSkill(me, 'qixi') &&
-                isBlack(primaryCard) &&
-                primaryCard.key !== 'guohe' && (
-                  <button
-                    type="button"
-                    onClick={() => setAsCardKey(asCardKey === 'guohe' ? null : 'guohe')}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      asCardKey === 'guohe'
-                        ? 'bg-[#2a547e] text-white'
-                        : 'bg-[#d4a857]/30 text-[#ffe08a]'
-                    }`}
-                  >
-                    奇袭拆桥
-                  </button>
-                )}
-            </div>
-          </div>
-        )}
-
-        {/* Contextual Controls: Response Prompt vs Play Turn vs Waiting */}
+      {/* 3. COMMERCIAL ACTION CONTROLS + COUNTDOWN BAR (Inspired by 00:41-00:57!) */}
+      <section className="relative z-20 px-2.5 pb-1 shrink-0 max-w-3xl mx-auto w-full safe-px space-y-1">
+        {/* Contextual Action Buttons */}
         {isMyPrompt && prompt && prompt.type !== 'wugu_choose' ? (
-          <div className="rounded-xl bg-[#541812]/92 border border-[#ffe08a] px-2.5 py-2 space-y-1.5 shadow-xl backdrop-blur-xs">
-            <div className="text-[11px] font-bold text-[#ffebb8] text-center">
-              {prompt.promptText}
-            </div>
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              disabled={!canSubmitAction}
+              onClick={() => void handleConfirm()}
+              className="sgs-btn-gold flex-1 max-w-[200px] py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1 disabled:opacity-40"
+            >
+              <Check className="w-3.5 h-3.5 stroke-[3]" />
+              {prompt.type === 'discard_cards'
+                ? `确认弃牌 (${selectedCardIds.length}/${prompt.minCards})`
+                : '确定'}
+            </button>
+            {prompt.type !== 'discard_cards' && (
               <button
                 type="button"
-                disabled={!canSubmitAction}
-                onClick={() => void handleConfirm()}
-                className="sgs-btn-primary flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-40"
+                onClick={() => {
+                  audioEngine.playClick();
+                  void sendGameAction({
+                    type: 'pass_prompt',
+                    promptId: prompt.id,
+                  });
+                }}
+                className="sgs-btn-ghost px-5 py-2 rounded-xl text-xs font-bold"
               >
-                <Check className="w-3.5 h-3.5" />
-                {prompt.type === 'discard_cards'
-                  ? `确认弃牌 (${selectedCardIds.length}/${prompt.minCards})`
-                  : '确认打出'}
+                取消
               </button>
-              {prompt.type !== 'discard_cards' && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void sendGameAction({
-                      type: 'pass_prompt',
-                      promptId: prompt.id,
-                    })
-                  }
-                  className="sgs-btn-ghost px-4 py-2 rounded-xl text-xs font-semibold"
-                >
-                  放弃
-                </button>
-              )}
-            </div>
+            )}
           </div>
         ) : isMyPlayTurn ? (
-          <div className="flex items-center gap-1.5">
-            {/* Active Skill Pills */}
-            {activeSkills.map((sk) => {
-              const used = sk.id !== 'rende' && (me.skillUsedThisTurn[sk.id] ?? 0) >= 1;
-              const active = activeSkillMode === sk.id;
-              return (
-                <button
-                  key={sk.id}
-                  type="button"
-                  disabled={used}
-                  onClick={() => {
-                    setSelectedCardIds([]);
-                    setSelectedTargetIds([]);
-                    setAsCardKey(null);
-                    setActiveSkillMode(active ? null : sk.id);
-                  }}
-                  className={`px-2.5 py-2 rounded-xl text-[11px] font-bold flex items-center gap-1 shrink-0 border transition ${
-                    active
-                      ? 'bg-[#ffe08a] text-[#1c120a] border-white'
-                      : 'sgs-glass text-[#ffe08a]'
-                  } disabled:opacity-35`}
-                >
-                  <Sparkles className="w-3 h-3" /> {sk.name}
-                </button>
-              );
-            })}
-
+          <div className="flex items-center justify-center gap-2">
             {activeSkillMode === 'qingnang' && me.hp < me.maxHp && (
               <button
                 type="button"
-                onClick={() => handleToggleTarget(me.playerId)}
-                className={`px-2 py-2 rounded-xl text-[10.5px] font-bold shrink-0 border ${
+                onClick={() => {
+                  audioEngine.playClick();
+                  handleToggleTarget(me.playerId);
+                }}
+                className={`px-3 py-2 rounded-xl text-[11px] font-bold shrink-0 border ${
                   selectedTargetIds.includes(me.playerId)
                     ? 'bg-emerald-600 text-white border-emerald-200'
-                    : 'bg-emerald-950/80 text-emerald-200 border-emerald-400/50'
+                    : 'bg-emerald-950/85 text-emerald-200 border-emerald-400/55'
                 }`}
               >
                 治自己
@@ -947,86 +1322,163 @@ function ActiveBattleTable({
               type="button"
               disabled={!canSubmitAction}
               onClick={() => void handleConfirm()}
-              className="sgs-btn-primary flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-45 truncate"
+              className={`flex-1 max-w-[190px] py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition disabled:opacity-40 ${
+                canSubmitAction ? 'sgs-btn-gold' : 'sgs-btn-primary'
+              }`}
             >
-              <Check className="w-3.5 h-3.5 shrink-0" />
+              <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
               <span className="truncate">
                 {activeSkillMode
-                  ? `发动(${selectedCardIds.length}牌/${selectedTargetIds.length}目标)`
-                  : targetRequirement.needed > 0 && selectedTargetIds.length < targetRequirement.needed
-                    ? `点选上方目标`
-                    : primaryCard
-                      ? `出【${asCardKey === 'slash' ? '杀' : asCardKey === 'guohe' ? '拆桥' : primaryCard.name}】`
-                      : '选牌或上滑出牌'}
+                  ? '确定发动'
+                  : primaryCard
+                    ? `确定出牌`
+                    : '确定'}
               </span>
             </button>
 
-            {(selectedCardIds.length > 0 || activeSkillMode) && (
+            {selectedCardIds.length > 0 || activeSkillMode ? (
               <button
                 type="button"
                 onClick={() => {
+                  audioEngine.playClick();
                   setSelectedCardIds([]);
                   setSelectedTargetIds([]);
                   setActiveSkillMode(null);
                   setAsCardKey(null);
                 }}
-                className="sgs-btn-ghost px-2.5 py-2 rounded-xl text-xs font-semibold shrink-0"
+                className="sgs-btn-ghost px-4 py-2 rounded-xl text-xs font-bold shrink-0"
               >
                 取消
               </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playClick();
+                  void sendGameAction({ type: 'end_play_phase' });
+                }}
+                className="sgs-btn-jade px-4 py-2 rounded-xl text-xs font-bold shrink-0"
+              >
+                结束出牌
+              </button>
             )}
+          </div>
+        ) : null}
 
-            <button
-              type="button"
-              onClick={() => void sendGameAction({ type: 'end_play_phase' })}
-              className="sgs-btn-gold px-3 py-2 rounded-xl text-xs font-extrabold shrink-0"
-            >
-              结束
-            </button>
+        {/* Smooth Action Countdown Progress Bar + Subtle Prompt Hint (like 00:41!) */}
+        <div className="flex flex-col items-center gap-0.5">
+          {(isMyPlayTurn || isMyPrompt) && (
+            <div className="w-full max-w-[290px] h-[5px] rounded-full bg-black/55 border border-white/15 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 rounded-full ${
+                  timerPct < 25
+                    ? 'bg-gradient-to-r from-[#ff4d3d] to-[#ff9b5e]'
+                    : 'bg-gradient-to-r from-[#5ef29e] via-[#f5cf6e] to-[#ff9b5e]'
+                }`}
+                style={{ width: `${timerPct}%` }}
+              />
+            </div>
+          )}
+          <div className="text-[10.5px] font-medium text-[#fff2d6] text-shadow-strong text-center line-clamp-1 px-2">
+            {hintLine}
           </div>
-        ) : (
-          <div className="sgs-glass rounded-xl py-1.5 px-3 text-center text-[11px] text-[#f4ead5]">
-            {prompt
-              ? `等待【${game.players.find((p) => p.playerId === prompt.targetPlayerId)?.general?.name ?? '玩家'}】响应...`
-              : `当前回合：【${currentActor?.general?.name ?? currentActor?.nickname}】行动中...`}
-          </div>
-        )}
+        </div>
       </section>
 
-      {/* 4. COMMERCIAL BOTTOM DOCK: Left 68% Large Hand Tray + Right 32% Prominent Self Portrait */}
-      <section className="relative z-20 bg-gradient-to-t from-[#0b0806]/96 via-[#17110d]/92 to-[#211812]/80 border-t border-[#e0b45c]/50 px-2 pt-1.5 pb-1.5 safe-pb shrink-0">
-        <div className="flex items-end gap-2">
-          {/* LEFT: Scrollable / Overlapping Hand Cards + Self Equip Strip */}
+      {/* 4. COMMERCIAL BOTTOM DOCK: Dedicated Skill Strip + Hand Cards + Prominent Self Portrait */}
+      <section className="relative z-20 bg-gradient-to-t from-[#090705]/98 via-[#15100c]/95 to-[#211812]/86 border-t border-[#e0b45c]/50 px-2 pt-1.5 pb-1.5 safe-pb safe-px shrink-0">
+        <div className="max-w-3xl mx-auto w-full flex items-end gap-2">
+          {/* LEFT: Dedicated Skill Capsule Bar + Equips + Large Overlapping Hand Cards */}
           <div className="flex-1 min-w-0 flex flex-col">
-            {/* Compact Self Equips & Judge Strip above Hand */}
-            <div className="flex items-center gap-1 mb-1 min-h-[18px] overflow-x-auto no-scrollbar">
-              <span className="px-1.5 py-[1px] rounded bg-[#d4a857]/20 border border-[#e6be73]/40 text-[9.5px] font-bold text-[#ffe08a] shrink-0">
+            {/* Commercial Horizontal Skill Bar right above Hand Cards (like 00:40-00:55!) */}
+            <div className="flex items-center gap-1.5 mb-1 overflow-x-auto no-scrollbar">
+              {mySkills.map((sk) => {
+                const isActiveType = sk.type === 'active';
+                const usedCount = me.skillUsedThisTurn[sk.id] ?? 0;
+                const usedUp = isActiveType && sk.id !== 'rende' && usedCount >= 1;
+                const isModeOn = activeSkillMode === sk.id;
+
+                // Conversion skill activation checks (武圣 / 龙胆 / 奇袭)
+                const canConvertWusheng =
+                  sk.id === 'wusheng' &&
+                  isMyPlayTurn &&
+                  Boolean(primaryCard && isRed(primaryCard) && primaryCard.key !== 'slash');
+                const canConvertLongdan =
+                  sk.id === 'longdan' &&
+                  isMyPlayTurn &&
+                  Boolean(primaryCard && primaryCard.key === 'dodge');
+                const canConvertQixi =
+                  sk.id === 'qixi' &&
+                  isMyPlayTurn &&
+                  Boolean(primaryCard && isBlack(primaryCard) && primaryCard.key !== 'guohe');
+
+                const isConvertReady = canConvertWusheng || canConvertLongdan || canConvertQixi;
+                const isConvertOn =
+                  (canConvertWusheng && asCardKey === 'slash') ||
+                  (canConvertLongdan && asCardKey === 'slash') ||
+                  (canConvertQixi && asCardKey === 'guohe');
+
+                const canClickActive = isActiveType && isMyPlayTurn && !usedUp;
+
+                return (
+                  <button
+                    key={sk.id}
+                    type="button"
+                    onClick={() => {
+                      audioEngine.unlock();
+                      audioEngine.playClick();
+                      if (canConvertWusheng || canConvertLongdan) {
+                        setAsCardKey(asCardKey === 'slash' ? null : 'slash');
+                        return;
+                      }
+                      if (canConvertQixi) {
+                        setAsCardKey(asCardKey === 'guohe' ? null : 'guohe');
+                        return;
+                      }
+                      if (canClickActive) {
+                        setSelectedCardIds([]);
+                        setSelectedTargetIds([]);
+                        setAsCardKey(null);
+                        setActiveSkillMode(isModeOn ? null : sk.id);
+                        return;
+                      }
+                      setInspectedPlayerId(me.playerId);
+                    }}
+                    className={`relative px-2.5 py-1 rounded-lg text-[11px] font-serif-cn font-bold flex items-center gap-1 shrink-0 border transition-all ${
+                      isModeOn || isConvertOn
+                        ? 'bg-gradient-to-b from-[#ffe494] to-[#c98b24] text-[#1c1106] border-white shadow-[0_0_12px_rgba(255,224,138,0.75)] scale-[1.03]'
+                        : canClickActive || isConvertReady
+                          ? 'bg-gradient-to-b from-[#335e46] to-[#1b3828] text-[#d6ffe8] border-[#6ef5a9]/80 shadow-[0_0_10px_rgba(94,242,158,0.35)]'
+                          : 'bg-black/45 text-[#bfb097] border-white/15'
+                    }`}
+                  >
+                    {(canClickActive || isConvertReady) && (
+                      <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                    )}
+                    <span>{sk.name}</span>
+                    {isActiveType && sk.id !== 'rende' && (
+                      <span
+                        className={`ml-0.5 text-[9px] font-mono px-1 rounded-full ${
+                          usedUp
+                            ? 'bg-black/50 text-[#7d7262]'
+                            : 'bg-black/40 text-[#ffe08a]'
+                        }`}
+                      >
+                        {usedUp ? 0 : 1}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* Self Judge / Hand Counter Badges inline */}
+              <span className="ml-auto px-1.5 py-0.5 rounded bg-[#d4a857]/18 border border-[#e6be73]/35 text-[9.5px] font-bold text-[#ffe08a] shrink-0">
                 手牌 {myHand.length}
               </span>
-              {me.equips.weapon && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded bg-[#69261f]/90 border border-[#f5c26b]/45 text-[9.5px] text-[#ffe8d6] shrink-0">
-                  <Sword className="w-2.5 h-2.5" /> {me.equips.weapon.name}
-                </span>
-              )}
-              {me.equips.armor && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded bg-[#1d4469]/90 border border-sky-300/45 text-[9.5px] text-sky-100 shrink-0">
-                  <Shield className="w-2.5 h-2.5" /> {me.equips.armor.name}
-                </span>
-              )}
-              {me.equips.plusHorse && (
-                <span className="px-1.5 py-[1px] rounded bg-emerald-900/90 text-[9.5px] text-emerald-100 shrink-0">
-                  +1马
-                </span>
-              )}
-              {me.equips.minusHorse && (
-                <span className="px-1.5 py-[1px] rounded bg-orange-900/90 text-[9.5px] text-orange-100 shrink-0">
-                  -1马
-                </span>
-              )}
               {me.judgeZone.map((j) => (
                 <span
                   key={j.id}
-                  className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded bg-amber-600/95 text-[9.5px] text-white font-bold shrink-0"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-600/95 text-[9.5px] text-white font-bold shrink-0"
                 >
                   <Zap className="w-2.5 h-2.5" /> {j.name}
                 </span>
@@ -1034,13 +1486,13 @@ function ActiveBattleTable({
             </div>
 
             {/* Hand Cards Fan */}
-            <div className="flex items-end overflow-x-auto no-scrollbar pt-4 pb-0.5 px-0.5 min-h-[132px]">
+            <div className="flex items-end overflow-x-auto no-scrollbar pt-4 pb-0.5 px-0.5 min-h-[120px] min-[380px]:min-h-[130px] md:min-h-[144px]">
               {myHand.length === 0 ? (
-                <div className="w-full h-[112px] rounded-xl border border-dashed border-[#e0b45c]/30 bg-black/25 flex items-center justify-center text-xs text-[#a99779]">
+                <div className="w-full h-[104px] rounded-xl border border-dashed border-[#e0b45c]/30 bg-black/25 flex items-center justify-center text-xs text-[#a99779]">
                   {hasSkill(me, 'kongcheng') ? '空城计生效中（无手牌）' : '当前暂无手牌'}
                 </div>
               ) : (
-                myHand.map((card) => {
+                myHand.map((card, idx) => {
                   const eligible = isCardEligible(card);
                   const selected = selectedCardIds.includes(card.id);
                   return (
@@ -1049,6 +1501,7 @@ function ActiveBattleTable({
                       card={card}
                       size="hand"
                       overlapped={myHand.length >= 4}
+                      dealIndex={isInitialDeal ? idx : undefined}
                       selected={selected}
                       disabled={!eligible}
                       highlight={isMyPrompt && eligible}
@@ -1061,18 +1514,24 @@ function ActiveBattleTable({
             </div>
           </div>
 
-          {/* RIGHT: Prominent Large Self General Portrait Card (Tap to view full skill details!) */}
+          {/* RIGHT: Prominent Large Self General Portrait + Attached Equip Strip */}
           <div className="shrink-0 flex flex-col items-center relative">
             <button
               type="button"
-              onClick={() => setShowSkillInfo(true)}
-              className={`relative w-[104px] h-[144px] rounded-xl overflow-hidden border-2 transition-all ${
+              onClick={() => {
+                audioEngine.unlock();
+                audioEngine.playClick();
+                setInspectedPlayerId(me.playerId);
+              }}
+              className={`relative w-[96px] h-[138px] min-[380px]:w-[106px] min-[380px]:h-[148px] md:w-[122px] md:h-[168px] rounded-xl overflow-hidden border-2 transition-all ${
                 !me.alive
                   ? 'border-stone-600 grayscale brightness-55'
                   : isMyPlayTurn || isMyPrompt
-                    ? 'border-[#5ef29e] shadow-[0_0_20px_rgba(94,242,158,0.6)]'
+                    ? 'border-[#5ef29e] shadow-[0_0_22px_rgba(94,242,158,0.65)]'
                     : 'border-[#e6be73] shadow-[0_8px_20px_rgba(0,0,0,0.65)]'
-              } ${myVfx?.kind === 'damage' ? 'animate-damage-shake' : ''}`}
+              } ${myVfx?.kind === 'damage' ? 'animate-damage-shake' : ''} ${
+                myVfx?.kind === 'dodge' ? 'animate-dodge-slide' : ''
+              }`}
             >
               <img
                 src={myArt.portraitUrl}
@@ -1080,7 +1539,7 @@ function ActiveBattleTable({
                 draggable={false}
                 className="absolute inset-0 w-full h-full object-cover object-top"
               />
-              <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/82 pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/86 pointer-events-none" />
 
               {/* Left Kingdom + Vertical Calligraphy Name */}
               <div className="absolute top-1.5 left-1.5 flex flex-col items-center gap-0.5 z-10">
@@ -1089,47 +1548,100 @@ function ActiveBattleTable({
                 >
                   {myKingdom.label}
                 </span>
-                <span className="vertical-cn font-serif-cn text-[13px] font-bold text-[#fff8e6] text-shadow-strong leading-none">
+                <span className="vertical-cn font-serif-cn text-[12.5px] min-[380px]:text-[13px] font-bold text-[#fff8e6] text-shadow-strong leading-none">
                   {me.general?.name ?? me.nickname}
                 </span>
               </div>
 
               {/* Top-Right Secret Identity Seal */}
-              <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-gradient-to-b from-[#f5cf6e] to-[#b57e1f] border border-[#fff0b8] text-[#1c1106] text-[9.5px] font-black shadow z-10">
+              <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-gradient-to-b from-[#f5cf6e] to-[#b57e1f] border border-[#fff0b8] text-[#1c1106] text-[9px] min-[380px]:text-[9.5px] font-black shadow z-10">
                 {ID_LABEL[game.myIdentity]}
               </span>
 
-              {/* Bottom HP Jade Beads + Skill Tap Hint */}
-              <div className="absolute inset-x-0 bottom-0 px-1.5 pb-1.5 pt-2 flex flex-col gap-1 z-10">
+              {/* Bottom Attached Equips + HP Jade Beads (just like 00:54 in video!) */}
+              <div className="absolute inset-x-0 bottom-0 px-1.5 pb-1 pt-2 flex flex-col gap-0.5 z-10">
+                {(me.equips.weapon ||
+                  me.equips.armor ||
+                  me.equips.plusHorse ||
+                  me.equips.minusHorse) && (
+                  <div className="flex flex-col gap-[2px] mb-0.5">
+                    {me.equips.weapon && (
+                      <span className="inline-flex items-center justify-between gap-0.5 px-1.5 py-[1px] rounded bg-[#5e221b]/90 border border-[#f5c26b]/55 text-[8.5px] font-semibold text-[#ffe8d6] truncate">
+                        <span className="inline-flex items-center gap-0.5 truncate">
+                          <Sword className="w-2.5 h-2.5 shrink-0 text-[#ffab73]" />
+                          <span className="truncate">{me.equips.weapon.name}</span>
+                        </span>
+                        <span className="font-mono text-[#ffe08a] shrink-0">
+                          {me.equips.weapon.attackRange ?? 1}
+                        </span>
+                      </span>
+                    )}
+                    {me.equips.armor && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded bg-[#183b5c]/90 border border-sky-300/50 text-[8.5px] text-sky-100 truncate">
+                        <Shield className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate">{me.equips.armor.name}</span>
+                      </span>
+                    )}
+                    {(me.equips.plusHorse || me.equips.minusHorse) && (
+                      <div className="flex gap-1">
+                        {me.equips.plusHorse && (
+                          <span className="px-1 py-[0.5px] rounded bg-emerald-900/90 text-[8px] font-bold text-emerald-100">
+                            +1马
+                          </span>
+                        )}
+                        {me.equips.minusHorse && (
+                          <span className="px-1 py-[0.5px] rounded bg-orange-900/90 text-[8px] font-bold text-orange-100">
+                            -1马
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex items-center justify-center gap-1">
                   {Array.from({ length: me.maxHp }).map((_, i) => (
                     <span
                       key={i}
-                      className={`w-[11px] h-[11px] rounded-full border ${
+                      className={`w-[10px] h-[10px] min-[380px]:w-[11px] min-[380px]:h-[11px] rounded-full border ${
                         i < me.hp
                           ? me.hp <= 1
                             ? 'bg-[#e6392e] border-[#ffb4ad] shadow-[0_0_6px_#ff4d42]'
-                            : 'bg-[#3bc476] border-[#b5f7d0]'
-                          : 'bg-black/60 border-white/25'
+                            : 'bg-gradient-to-b from-[#6ef5a9] to-[#239957] border-[#c8ffe0]'
+                          : 'bg-black/62 border-white/25'
                       }`}
                     />
                   ))}
                 </div>
-                <div className="text-[9px] text-center font-semibold text-[#ffe08a] bg-black/55 rounded py-[1px]">
-                  点击看技能 · {me.seatIndex + 1}号位
+                <div className="text-[8.5px] text-center font-semibold text-[#ffe08a] bg-black/55 rounded py-[1px]">
+                  {me.seatIndex + 1}号位 · 详情
                 </div>
               </div>
 
-              {/* Self Floating Damage / Heal VFX */}
+              {/* Self Damage Slash / Heal Ring / Floating VFX */}
+              {myVfx?.kind === 'damage' && (
+                <div
+                  key={`self_slash_${myVfx.id}`}
+                  className="absolute left-1/2 top-1/2 w-[150%] h-[7px] z-30 pointer-events-none animate-slash-cut bg-gradient-to-r from-transparent via-[#fff8d6] to-transparent shadow-[0_0_16px_4px_rgba(255,70,30,0.95)]"
+                />
+              )}
+              {myVfx?.kind === 'heal' && (
+                <div
+                  key={`self_heal_${myVfx.id}`}
+                  className="absolute inset-2 rounded-full border-4 border-[#6ef5a9] z-30 pointer-events-none animate-heal-ring"
+                />
+              )}
               {myVfx && (
                 <div
                   key={myVfx.id}
-                  className={`absolute left-1/2 top-1/2 z-30 pointer-events-none animate-float-combat font-serif-cn font-black text-shadow-strong ${
+                  className={`absolute left-1/2 top-1/2 z-30 pointer-events-none animate-float-combat font-serif-cn font-black text-shadow-strong whitespace-nowrap ${
                     myVfx.kind === 'damage'
-                      ? 'text-2xl text-[#ff4d3d]'
+                      ? 'text-3xl text-[#ff3b2f]'
                       : myVfx.kind === 'heal'
-                        ? 'text-xl text-[#5ef29e]'
-                        : 'text-xs px-2 py-0.5 rounded-full bg-[#b83227]/95 border border-[#ffe08a] text-[#fff6d6]'
+                        ? 'text-2xl text-[#5ef29e]'
+                        : myVfx.kind === 'dodge'
+                          ? 'text-base px-2 py-0.5 rounded-full bg-sky-900/90 border border-sky-300 text-sky-100'
+                          : 'text-xs px-2 py-0.5 rounded-full bg-[#b83227]/95 border border-[#ffe08a] text-[#fff6d6]'
                   }`}
                 >
                   {myVfx.text}
@@ -1138,7 +1650,7 @@ function ActiveBattleTable({
             </button>
 
             {game.myIdentity === 'lord' && (
-              <Crown className="w-4 h-4 text-[#ffe08a] drop-shadow absolute -top-2 left-0 z-20" />
+              <Crown className="w-4 h-4 text-[#ffe08a] drop-shadow absolute -top-2 left-0 z-20 pointer-events-none" />
             )}
           </div>
         </div>
@@ -1184,91 +1696,15 @@ function ActiveBattleTable({
         </div>
       )}
 
-      {/* Modals: Detailed General & Skill Inspector */}
-      {showSkillInfo && me.general && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
-          onClick={() => setShowSkillInfo(false)}
-        >
-          <div
-            className="sgs-panel w-full max-w-sm rounded-2xl overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative h-44 bg-black/50">
-              <img
-                src={myArt.portraitUrl}
-                alt={me.general.name}
-                className="w-full h-full object-cover object-top"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1a130e] via-transparent to-black/40" />
-              <button
-                onClick={() => setShowSkillInfo(false)}
-                className="absolute right-3 top-3 p-1.5 rounded-full bg-black/55 text-[#f4ead5]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <div className="absolute bottom-3 left-4 right-4">
-                <div className="flex items-center gap-2">
-                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${myKingdom.cls}`}>
-                    {myKingdom.label}
-                  </span>
-                  <h3 className="font-serif-cn text-xl font-bold text-[#fff5df] text-shadow-strong">
-                    {me.general.name} · <span className="text-sm text-[#ffe08a]">{me.general.title}</span>
-                  </h3>
-                </div>
-                <p className="text-[11px] text-[#e0d0b4] mt-0.5">{myArt.lore}</p>
-              </div>
-            </div>
-
-            <div className="p-4 space-y-2.5">
-              <div className="flex items-center justify-between text-xs text-[#cbb897]">
-                <span>身份：{ID_LABEL[game.myIdentity]}</span>
-                <span>
-                  体力：{me.hp}/{me.maxHp} · 攻击范围：{attackRange}
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {me.general.skills.map((sk) => {
-                  const used =
-                    sk.type === 'active' &&
-                    sk.id !== 'rende' &&
-                    (me.skillUsedThisTurn[sk.id] ?? 0) >= 1;
-                  const statusLabel =
-                    sk.type === 'passive'
-                      ? '锁定/常驻生效'
-                      : sk.type === 'trigger'
-                        ? '满足时机自动触发'
-                        : used
-                          ? '本回合已发动'
-                          : isMyPlayTurn
-                            ? '当前可发动'
-                            : '出牌阶段可发动';
-                  return (
-                    <div
-                      key={sk.id}
-                      className="rounded-xl bg-black/40 border border-[#e0b45c]/30 p-3 text-xs leading-relaxed text-[#f2e4c9]"
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-[#ffe08a]">【{sk.name}】</span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                            statusLabel === '当前可发动'
-                              ? 'bg-emerald-700/80 text-emerald-100'
-                              : 'bg-white/10 text-[#cbb897]'
-                          }`}
-                        >
-                          {statusLabel}
-                        </span>
-                      </div>
-                      <p>{sk.description}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Modals: Commercial Parchment Scroll General & Skill Inspector (Works for Self & ALL Opponents!) */}
+      {inspectedPlayer && inspectedPlayer.general && (
+        <GeneralScrollInspector
+          player={inspectedPlayer}
+          isSelf={inspectedPlayer.playerId === me.playerId}
+          myIdentity={game.myIdentity}
+          isMyPlayTurn={isMyPlayTurn}
+          onClose={() => setInspectedPlayerId(null)}
+        />
       )}
 
       {showShare && roomInfo && (
@@ -1289,6 +1725,151 @@ function ActiveBattleTable({
           onLeave={() => void leaveRoom()}
         />
       )}
+    </div>
+  );
+}
+
+/** Commercial Guofeng Parchment Scroll Inspector Modal (Matches 00:29 & 01:06 in reference video!) */
+function GeneralScrollInspector({
+  player,
+  isSelf,
+  myIdentity,
+  isMyPlayTurn,
+  onClose,
+}: {
+  player: ClientPlayerView;
+  isSelf: boolean;
+  myIdentity: Identity;
+  isMyPlayTurn: boolean;
+  onClose: () => void;
+}) {
+  const gen = player.general!;
+  const art = getGeneralArt(gen.id);
+  const kBadge = KINGDOM_BADGE[gen.kingdom];
+  const displayIdentity = isSelf ? myIdentity : player.identity;
+  const range = player.equips.weapon?.attackRange ?? 1;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3.5"
+      onClick={onClose}
+    >
+      <div
+        className="sgs-scroll-card w-full max-w-md rounded-2xl overflow-hidden text-[#2a1c12]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Wood/Gold Header Bar */}
+        <div className="bg-gradient-to-r from-[#2c1d13] via-[#4a311e] to-[#2c1d13] px-4 py-2.5 flex items-center justify-between border-b border-[#d4a857]/60">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className={`px-1.5 py-0.5 rounded text-[10px] font-black border ${kBadge.cls}`}>
+              {kBadge.label}
+            </span>
+            <h3 className="font-serif-cn text-base font-black text-[#fff3d6] truncate">
+              {gen.name} · <span className="text-xs text-[#ffe08a] font-semibold">{gen.title}</span>
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-full bg-black/35 text-[#f4ead5] active:scale-95"
+            aria-label="关闭武将详情"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Left Portrait + Right Skill Scroll Body */}
+        <div className="p-3.5 flex gap-3 max-h-[72dvh] overflow-y-auto">
+          {/* Left Column: Tall Portrait & Stats */}
+          <div className="w-[106px] shrink-0 space-y-2">
+            <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden border-2 border-[#b58435] shadow-md">
+              <img
+                src={art.portraitUrl}
+                alt={gen.name}
+                className="w-full h-full object-cover object-top"
+              />
+            </div>
+            <div className="rounded-xl bg-[#2a1c12]/10 border border-[#b58435]/35 p-2 text-[10.5px] space-y-1">
+              <div className="flex justify-between">
+                <span className="text-[#6b533b]">座位</span>
+                <span className="font-bold">{player.seatIndex + 1}号位</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#6b533b]">身份</span>
+                <span className="font-bold">
+                  {displayIdentity ? ID_LABEL[displayIdentity] : '暗置'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#6b533b]">体力</span>
+                <span className="font-bold text-emerald-800">
+                  {player.hp}/{player.maxHp}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#6b533b]">攻击距</span>
+                <span className="font-bold">{range}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#6b533b]">手牌</span>
+                <span className="font-bold">{player.handCount} 张</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Lore + Skills + Equips */}
+          <div className="flex-1 min-w-0 space-y-2.5">
+            <p className="text-[11px] text-[#5e4630] leading-snug italic border-b border-[#b58435]/30 pb-2">
+              {art.lore}
+            </p>
+
+            <div className="space-y-2">
+              {gen.skills.map((sk) => {
+                const used =
+                  sk.type === 'active' &&
+                  sk.id !== 'rende' &&
+                  (player.skillUsedThisTurn[sk.id] ?? 0) >= 1;
+                const statusLabel =
+                  sk.type === 'passive'
+                    ? '锁定/常驻'
+                    : sk.type === 'trigger'
+                      ? '自动触发'
+                      : !isSelf
+                        ? '主动技能'
+                        : used
+                          ? '本回合已用'
+                          : isMyPlayTurn
+                            ? '当前可发动'
+                            : '出牌阶段可用';
+                return (
+                  <div
+                    key={sk.id}
+                    className="rounded-xl bg-white/55 border border-[#c4994f]/55 p-2.5 space-y-1 shadow-xs"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-serif-cn text-xs font-black text-[#8f241b]">
+                        【{sk.name}】
+                      </span>
+                      <span
+                        className={`px-1.5 py-[1px] rounded text-[9.5px] font-bold ${
+                          statusLabel === '当前可发动'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-[#2a1c12]/12 text-[#5c4530]'
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] leading-relaxed text-[#2c1e14]">
+                      {sk.description}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
