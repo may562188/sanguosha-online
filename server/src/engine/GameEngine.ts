@@ -113,6 +113,18 @@ type ResolutionTask =
       kind: 'judge_next';
       playerId: string;
       skipPlay: boolean;
+    }
+  | {
+      kind: 'choose_target_card';
+      mode: 'guohe' | 'shunshou' | 'fankui';
+      sourceId: string;
+      targetId: string;
+      includeJudge: boolean;
+    }
+  | {
+      kind: 'guanxing_pending';
+      playerId: string;
+      cards: CardInstance[];
     };
 
 export interface InternalGameState {
@@ -411,6 +423,17 @@ export class GameEngine {
         .filter((g): g is GeneralDefinition => Boolean(g));
     }
 
+    const filteredPrompt = this.state.pendingPrompt
+      ? {
+          ...this.state.pendingPrompt,
+          candidateCards:
+            this.state.pendingPrompt.type === 'guanxing_order' &&
+            this.state.pendingPrompt.targetPlayerId !== viewerPlayerId
+              ? undefined
+              : this.state.pendingPrompt.candidateCards,
+        }
+      : null;
+
     return {
       roomCode: this.state.roomCode,
       gameId: this.state.gameId,
@@ -424,9 +447,7 @@ export class GameEngine {
       myPlayerId: viewerPlayerId,
       mySeatIndex,
       myIdentity,
-      pendingPrompt: this.state.pendingPrompt
-        ? { ...this.state.pendingPrompt }
-        : null,
+      pendingPrompt: filteredPrompt,
       generalOptions,
       logs: this.state.logs.slice(-30),
       winner: this.state.winner ? { ...this.state.winner } : undefined,
@@ -628,33 +649,48 @@ export class GameEngine {
       }
     }
 
+    let humanGuanxingCards: CardInstance[] | null = null;
     if (this.hasSkill(player, 'guanxing')) {
       const peekCount = Math.min(this.getAlivePlayers().length, 5);
       if (this.state.deck.length < peekCount) this.reshuffleDiscardIntoDeck();
       const topCards = this.state.deck.splice(0, peekCount);
-      // Prioritize high-value cards (peach, wuzhong, slash, dodge) on top
-      const score = (c: CardInstance) => {
-        if (c.key === 'peach' || c.key === 'wuzhong') return 10;
-        if (c.key === 'nanman' || c.key === 'wanjian' || c.key === 'shunshou') return 8;
-        if (c.key === 'dodge' || c.key === 'slash' || c.key === 'wuxie') return 6;
-        return 4;
-      };
-      topCards.sort((a, b) => score(b) - score(a));
-      this.state.deck.unshift(...topCards);
-      this.addLog(
-        `【${this.labelPlayer(player)}】发动「观星」，观视牌堆顶 ${topCards.length} 张牌并调整牌序。`,
-        'skill',
-        player.playerId,
-      );
+      if (player.isAI) {
+        // AI smartly places high-value cards on top & weak cards on bottom
+        const score = (c: CardInstance) => {
+          if (c.key === 'peach' || c.key === 'wuzhong') return 10;
+          if (c.key === 'nanman' || c.key === 'wanjian' || c.key === 'shunshou') return 8;
+          if (c.key === 'dodge' || c.key === 'slash' || c.key === 'wuxie') return 6;
+          return 4;
+        };
+        topCards.sort((a, b) => score(b) - score(a));
+        const keepTop = topCards.slice(0, Math.min(2, topCards.length));
+        const sendBottom = topCards.slice(keepTop.length);
+        this.state.deck.unshift(...keepTop);
+        this.state.deck.push(...sendBottom);
+        this.addLog(
+          `【${this.labelPlayer(player)}】发动「观星」，将 ${keepTop.length} 张牌置于牌堆顶、${sendBottom.length} 张牌置于牌堆底。`,
+          'skill',
+          player.playerId,
+        );
+      } else if (topCards.length > 0) {
+        humanGuanxingCards = topCards;
+      }
     }
 
-    // Enter Judge Phase
-    this.state.phase = 'judge';
+    // Queue Judge Phase (runs right after Guanxing if human Zhuge Liang is choosing)
+    this.state.phase = humanGuanxingCards ? 'prepare' : 'judge';
     this.state.taskStack.push({
       kind: 'judge_next',
       playerId: player.playerId,
       skipPlay: false,
     });
+    if (humanGuanxingCards) {
+      this.state.taskStack.push({
+        kind: 'guanxing_pending',
+        playerId: player.playerId,
+        cards: humanGuanxingCards,
+      });
+    }
     this.processTaskStack();
   }
 
@@ -1414,15 +1450,25 @@ export class GameEngine {
           source.playerId !== target.playerId &&
           this.countTotalRemovableCards(source, false) > 0
         ) {
-          const stolen = this.stealOneCardSmart(source);
-          if (stolen) {
-            target.hand.push(stolen);
-            this.addLog(
-              `【${this.labelPlayer(target)}】发动「反馈」，从【${this.labelPlayer(source)}】处获得 1 张牌！`,
-              'skill',
-              target.playerId,
-              source.playerId,
-            );
+          if (target.isAI) {
+            const stolen = this.stealOneCardSmart(source, false);
+            if (stolen) {
+              target.hand.push(stolen);
+              this.addLog(
+                `【${this.labelPlayer(target)}】发动「反馈」，从【${this.labelPlayer(source)}】处获得 1 张牌！`,
+                'skill',
+                target.playerId,
+                source.playerId,
+              );
+            }
+          } else {
+            this.state.taskStack.push({
+              kind: 'choose_target_card',
+              mode: 'fankui',
+              sourceId: target.playerId,
+              targetId: source.playerId,
+              includeJudge: false,
+            });
           }
         }
 
@@ -1617,6 +1663,77 @@ export class GameEngine {
         return;
       }
 
+      // 5.5 Interactive 诸葛亮【观星】
+      if (task.kind === 'guanxing_pending') {
+        const player = this.getPlayerOrNull(task.playerId);
+        if (!player || !player.alive || task.cards.length === 0) {
+          this.state.taskStack.pop();
+          continue;
+        }
+        this.state.pendingPrompt = {
+          id: this.nextPromptId(),
+          type: 'guanxing_order',
+          targetPlayerId: player.playerId,
+          promptText: `【观星】请将这 ${task.cards.length} 张牌自由分配到「牌堆顶（先摸）」或「牌堆底」`,
+          candidateCards: task.cards.map((c) => ({ ...c })),
+          deadlineAt: Date.now() + 35_000,
+        };
+        this.state.updatedAt = Date.now();
+        return;
+      }
+
+      // 5.6 Interactive Target Card Picker (顺手牵羊 / 过河拆桥 / 反馈)
+      if (task.kind === 'choose_target_card') {
+        const chooser = this.getPlayerOrNull(task.sourceId);
+        const victim = this.getPlayerOrNull(task.targetId);
+        if (
+          !chooser ||
+          !chooser.alive ||
+          !victim ||
+          !victim.alive ||
+          this.countTotalRemovableCards(victim, task.includeJudge) === 0
+        ) {
+          this.state.taskStack.pop();
+          continue;
+        }
+        const promptType =
+          task.mode === 'shunshou'
+            ? 'shunshou_choose'
+            : task.mode === 'guohe'
+              ? 'guohe_choose'
+              : 'fankui_choose';
+        const actionVerb = task.mode === 'guohe' ? '弃置' : '获得';
+        const title =
+          task.mode === 'shunshou'
+            ? '顺手牵羊'
+            : task.mode === 'guohe'
+              ? '过河拆桥'
+              : '反馈';
+        this.state.pendingPrompt = {
+          id: this.nextPromptId(),
+          type: promptType,
+          targetPlayerId: chooser.playerId,
+          sourcePlayerId: victim.playerId,
+          promptText: `【${title}】请选择要${actionVerb}【${this.labelPlayer(victim)}】的 1 张牌`,
+          deadlineAt: Date.now() + PROMPT_TIMEOUT_MS,
+          metadata: {
+            mode: task.mode,
+            victimPlayerId: victim.playerId,
+            victimName: this.labelPlayer(victim),
+            handCount: victim.hand.length,
+            equips: {
+              weapon: victim.equips.weapon ? { ...victim.equips.weapon } : null,
+              armor: victim.equips.armor ? { ...victim.equips.armor } : null,
+              plusHorse: victim.equips.plusHorse ? { ...victim.equips.plusHorse } : null,
+              minusHorse: victim.equips.minusHorse ? { ...victim.equips.minusHorse } : null,
+            },
+            judgeZone: task.includeJudge ? victim.judgeZone.map((c) => ({ ...c })) : [],
+          },
+        };
+        this.state.updatedAt = Date.now();
+        return;
+      }
+
       // 6. Single-target Tricks (无中生有 / 过河拆桥 / 顺手牵羊)
       if (task.kind === 'single_trick') {
         const source = this.getPlayerOrNull(task.sourceId);
@@ -1636,26 +1753,48 @@ export class GameEngine {
         if (task.trickKey === 'wuzhong') {
           this.drawCards(source, 2, true);
         } else if (task.trickKey === 'guohe') {
-          const removed = this.stealOneCardSmart(target, true);
-          if (removed) {
-            this.discardCards([removed]);
-            this.addLog(
-              `【${this.labelPlayer(source)}】用【过河拆桥】弃置了【${this.labelPlayer(target)}】的 ${formatCardLabel(removed)}`,
-              'action',
-              source.playerId,
-              target.playerId,
-            );
+          if (this.countTotalRemovableCards(target, true) === 0) continue;
+          if (!source.isAI) {
+            this.state.taskStack.push({
+              kind: 'choose_target_card',
+              mode: 'guohe',
+              sourceId: source.playerId,
+              targetId: target.playerId,
+              includeJudge: true,
+            });
+          } else {
+            const removed = this.stealOneCardSmart(target, true);
+            if (removed) {
+              this.discardCards([removed]);
+              this.addLog(
+                `【${this.labelPlayer(source)}】用【过河拆桥】弃置了【${this.labelPlayer(target)}】的 ${formatCardLabel(removed)}`,
+                'action',
+                source.playerId,
+                target.playerId,
+              );
+            }
           }
         } else if (task.trickKey === 'shunshou') {
-          const stolen = this.stealOneCardSmart(target, true);
-          if (stolen) {
-            source.hand.push(stolen);
-            this.addLog(
-              `【${this.labelPlayer(source)}】用【顺手牵羊】获得了【${this.labelPlayer(target)}】的 1 张牌！`,
-              'action',
-              source.playerId,
-              target.playerId,
-            );
+          if (this.countTotalRemovableCards(target, true) === 0) continue;
+          if (!source.isAI) {
+            this.state.taskStack.push({
+              kind: 'choose_target_card',
+              mode: 'shunshou',
+              sourceId: source.playerId,
+              targetId: target.playerId,
+              includeJudge: true,
+            });
+          } else {
+            const stolen = this.stealOneCardSmart(target, true);
+            if (stolen) {
+              source.hand.push(stolen);
+              this.addLog(
+                `【${this.labelPlayer(source)}】用【顺手牵羊】获得了【${this.labelPlayer(target)}】的 1 张牌！`,
+                'action',
+                source.playerId,
+                target.playerId,
+              );
+            }
           }
         }
         continue;
@@ -1862,6 +2001,123 @@ export class GameEngine {
         actor.playerId,
       );
       this.state.pendingPrompt = null;
+      this.processTaskStack();
+      return;
+    }
+
+    // 诸葛亮【观星】交互排序（牌堆顶 + 牌堆底）
+    if (prompt.type === 'guanxing_order') {
+      const task = this.state.taskStack[this.state.taskStack.length - 1];
+      this.state.pendingPrompt = null;
+      if (!task || task.kind !== 'guanxing_pending') {
+        this.processTaskStack();
+        return;
+      }
+      this.state.taskStack.pop();
+
+      const byId = new Map(task.cards.map((c) => [c.id, c]));
+      const rawTop = Array.isArray(payload.choice?.topCardIds)
+        ? (payload.choice?.topCardIds as string[])
+        : [];
+      const rawBottom = Array.isArray(payload.choice?.bottomCardIds)
+        ? (payload.choice?.bottomCardIds as string[])
+        : [];
+
+      const topCards: CardInstance[] = [];
+      const bottomCards: CardInstance[] = [];
+      const used = new Set<string>();
+
+      if (!isPass) {
+        for (const id of rawTop) {
+          const c = byId.get(id);
+          if (c && !used.has(id)) {
+            topCards.push(c);
+            used.add(id);
+          }
+        }
+        for (const id of rawBottom) {
+          const c = byId.get(id);
+          if (c && !used.has(id)) {
+            bottomCards.push(c);
+            used.add(id);
+          }
+        }
+      }
+      // Any leftover cards default to top in original order
+      for (const c of task.cards) {
+        if (!used.has(c.id)) {
+          topCards.push(c);
+          used.add(c.id);
+        }
+      }
+
+      if (topCards.length > 0) this.state.deck.unshift(...topCards);
+      if (bottomCards.length > 0) this.state.deck.push(...bottomCards);
+
+      this.addLog(
+        `【${this.labelPlayer(actor)}】发动「观星」，将 ${topCards.length} 张牌置于牌堆顶、${bottomCards.length} 张牌置于牌堆底！`,
+        'skill',
+        actor.playerId,
+      );
+      this.state.phase = 'judge';
+      this.processTaskStack();
+      return;
+    }
+
+    // 顺手牵羊 / 过河拆桥 / 反馈 交互选牌
+    if (
+      prompt.type === 'shunshou_choose' ||
+      prompt.type === 'guohe_choose' ||
+      prompt.type === 'fankui_choose'
+    ) {
+      const task = this.state.taskStack[this.state.taskStack.length - 1];
+      this.state.pendingPrompt = null;
+      if (!task || task.kind !== 'choose_target_card') {
+        this.processTaskStack();
+        return;
+      }
+      this.state.taskStack.pop();
+
+      const victim = this.getPlayerOrNull(task.targetId);
+      if (victim && victim.alive) {
+        let chosen: { card: CardInstance; fromZone: 'hand' | 'equip' | 'judge' } | null = null;
+        if (isPass) {
+          const fallback = this.stealOneCardSmart(victim, task.includeJudge);
+          if (fallback) chosen = { card: fallback, fromZone: 'hand' };
+        } else {
+          chosen = this.removeChosenCardFromTarget(victim, payload.choice, task.includeJudge);
+        }
+
+        if (chosen) {
+          const isHandHidden = chosen.fromZone === 'hand';
+          if (task.mode === 'guohe') {
+            this.discardCards([chosen.card]);
+            this.addLog(
+              `【${this.labelPlayer(actor)}】用【过河拆桥】弃置了【${this.labelPlayer(victim)}】的 ${formatCardLabel(chosen.card)}`,
+              'action',
+              actor.playerId,
+              victim.playerId,
+            );
+          } else if (task.mode === 'shunshou') {
+            actor.hand.push(chosen.card);
+            this.addLog(
+              `【${this.labelPlayer(actor)}】用【顺手牵羊】获得了【${this.labelPlayer(victim)}】的${isHandHidden ? ' 1 张手牌' : ` ${formatCardLabel(chosen.card)}`}！`,
+              'action',
+              actor.playerId,
+              victim.playerId,
+            );
+          } else {
+            actor.hand.push(chosen.card);
+            this.addLog(
+              `【${this.labelPlayer(actor)}】发动「反馈」，获得了【${this.labelPlayer(victim)}】的${isHandHidden ? ' 1 张手牌' : ` ${formatCardLabel(chosen.card)}`}！`,
+              'skill',
+              actor.playerId,
+              victim.playerId,
+            );
+          }
+        }
+      }
+
       this.processTaskStack();
       return;
     }
@@ -2333,6 +2589,46 @@ export class GameEngine {
       return target.judgeZone.pop()!;
     }
     return null;
+  }
+
+  private removeChosenCardFromTarget(
+    target: InternalPlayer,
+    choice: Record<string, unknown> | undefined,
+    includeJudge: boolean,
+  ): { card: CardInstance; fromZone: 'hand' | 'equip' | 'judge' } | null {
+    const zone = typeof choice?.zone === 'string' ? choice.zone : '';
+
+    if (zone === 'equip') {
+      const slot = String(choice?.slot || '') as 'weapon' | 'armor' | 'plusHorse' | 'minusHorse';
+      if (
+        (slot === 'weapon' || slot === 'armor' || slot === 'plusHorse' || slot === 'minusHorse') &&
+        target.equips[slot]
+      ) {
+        const card = target.equips[slot]!;
+        target.equips[slot] = null;
+        return { card, fromZone: 'equip' };
+      }
+    }
+
+    if (zone === 'judge' && includeJudge && target.judgeZone.length > 0) {
+      const cardId = typeof choice?.cardId === 'string' ? choice.cardId : '';
+      const idx = target.judgeZone.findIndex((c) => c.id === cardId);
+      const [card] = target.judgeZone.splice(idx >= 0 ? idx : target.judgeZone.length - 1, 1);
+      return { card, fromZone: 'judge' };
+    }
+
+    if (zone === 'hand' && target.hand.length > 0) {
+      const rawIdx = typeof choice?.handIndex === 'number' ? choice.handIndex : -1;
+      const idx =
+        rawIdx >= 0 && rawIdx < target.hand.length
+          ? rawIdx
+          : crypto.randomInt(0, target.hand.length);
+      return { card: target.hand.splice(idx, 1)[0], fromZone: 'hand' };
+    }
+
+    // Fallback to smart pick if chosen zone became empty
+    const fallback = this.stealOneCardSmart(target, includeJudge);
+    return fallback ? { card: fallback, fromZone: 'hand' } : null;
   }
 
   private labelPlayer(p: InternalPlayer): string {

@@ -184,6 +184,55 @@ function decidePromptAction(
     };
   }
 
+  if (prompt.type === 'guanxing_order') {
+    const cards = [...(prompt.candidateCards ?? [])].sort(
+      (a, b) => cardKeepValue(b) - cardKeepValue(a),
+    );
+    const keepTop = cards.slice(0, Math.min(2, cards.length)).map((c) => c.id);
+    const sendBottom = cards.slice(keepTop.length).map((c) => c.id);
+    return {
+      type: 'respond_prompt',
+      promptId: prompt.id,
+      choice: { topCardIds: keepTop, bottomCardIds: sendBottom },
+    };
+  }
+
+  if (
+    prompt.type === 'shunshou_choose' ||
+    prompt.type === 'guohe_choose' ||
+    prompt.type === 'fankui_choose'
+  ) {
+    const meta = (prompt.metadata ?? {}) as {
+      handCount?: number;
+      equips?: Record<string, CardInstance | null>;
+      judgeZone?: CardInstance[];
+    };
+    for (const slot of ['armor', 'plusHorse', 'weapon', 'minusHorse']) {
+      if (meta.equips?.[slot]) {
+        return {
+          type: 'respond_prompt',
+          promptId: prompt.id,
+          choice: { zone: 'equip', slot },
+        };
+      }
+    }
+    if ((meta.handCount ?? 0) > 0) {
+      return {
+        type: 'respond_prompt',
+        promptId: prompt.id,
+        choice: { zone: 'hand', handIndex: 0 },
+      };
+    }
+    if (meta.judgeZone && meta.judgeZone.length > 0) {
+      return {
+        type: 'respond_prompt',
+        promptId: prompt.id,
+        choice: { zone: 'judge', cardId: meta.judgeZone[0].id },
+      };
+    }
+    return { type: 'pass_prompt', promptId: prompt.id };
+  }
+
   if (prompt.type === 'respond_peach') {
     const dying = prompt.sourcePlayerId
       ? engine.getPlayerOrNull(prompt.sourcePlayerId)

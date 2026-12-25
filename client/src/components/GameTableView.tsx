@@ -29,6 +29,7 @@ import { audioEngine, type AudioSettings } from '../lib/audioEngine';
 import { useGameStore } from '../store/useGameStore';
 import { CardTile } from './CardTile';
 import { GeneralSelectModal } from './GeneralSelectModal';
+import { GuanxingModal, TargetCardPickerModal } from './InteractivePromptModals';
 import { PlayerSeatCard, type SeatVfxEvent } from './PlayerSeatCard';
 import { ShareModal } from './ShareModal';
 import { VictoryModal } from './VictoryModal';
@@ -1531,12 +1532,55 @@ function ActiveBattleTable({
             </div>
           </div>
         )}
+
+        {/* Interactive Target Card Picker Modal (顺手牵羊 / 过河拆桥 / 司马懿反馈) */}
+        {isMyPrompt &&
+          prompt &&
+          (prompt.type === 'shunshou_choose' ||
+            prompt.type === 'guohe_choose' ||
+            prompt.type === 'fankui_choose') && (
+            <TargetCardPickerModal
+              prompt={prompt}
+              onSubmit={(choice) => {
+                void sendGameAction({
+                  type: 'respond_prompt',
+                  promptId: prompt.id,
+                  choice,
+                });
+              }}
+            />
+          )}
+
+        {/* Interactive 诸葛亮【观星】 Top/Bottom Ordering Modal */}
+        {isMyPrompt &&
+          prompt?.type === 'guanxing_order' &&
+          prompt.candidateCards &&
+          prompt.candidateCards.length > 0 && (
+            <GuanxingModal
+              prompt={prompt}
+              onSubmit={(topCardIds, bottomCardIds) => {
+                void sendGameAction({
+                  type: 'respond_prompt',
+                  promptId: prompt.id,
+                  choice: { topCardIds, bottomCardIds },
+                });
+              }}
+            />
+          )}
       </main>
 
       {/* 3. COMMERCIAL ACTION CONTROLS + COUNTDOWN BAR (Inspired by 00:41-00:57!) */}
       <section className="relative z-20 px-2.5 pb-1 shrink-0 max-w-3xl mx-auto w-full safe-px space-y-1">
         {/* Contextual Action Buttons */}
-        {isMyPrompt && prompt && prompt.type !== 'wugu_choose' ? (
+        {isMyPrompt &&
+        prompt &&
+        ![
+          'wugu_choose',
+          'shunshou_choose',
+          'guohe_choose',
+          'fankui_choose',
+          'guanxing_order',
+        ].includes(prompt.type) ? (
           <div className="flex items-center justify-center gap-2">
             <button
               type="button"
