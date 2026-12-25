@@ -319,6 +319,16 @@ export function PlayerSeatCard({
           />
         )}
 
+        {/* Silver-Blue Crescent Shield & Wind Barrier on Dodge (闪!) */}
+        {vfx?.kind === 'dodge' && (
+          <div
+            key={`dodge_shield_${vfx.id}`}
+            className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center animate-dodge-shield"
+          >
+            <div className="w-[82%] h-[82%] rounded-full border-[3px] border-[#9be7ff] bg-gradient-to-br from-sky-300/35 via-transparent to-cyan-400/25 shadow-[0_0_22px_rgba(125,225,255,0.95),inset_0_0_16px_rgba(186,242,255,0.65)]" />
+          </div>
+        )}
+
         {/* Floating Damage / Heal / Dodge / Skill / Equip VFX */}
         {vfx && (
           <div
@@ -329,7 +339,7 @@ export function PlayerSeatCard({
                 : vfx.kind === 'heal'
                   ? 'text-2xl text-[#5ef29e]'
                   : vfx.kind === 'dodge'
-                    ? 'text-base px-2 py-0.5 rounded-full bg-sky-900/90 border border-sky-300 text-sky-100'
+                    ? 'text-2xl px-2.5 py-0.5 rounded-full bg-gradient-to-b from-sky-500/90 to-blue-900/95 border-2 border-[#d4f6ff] text-[#ffffff] shadow-[0_0_18px_rgba(125,225,255,0.95)]'
                     : vfx.kind === 'equip'
                       ? 'text-xs px-2 py-0.5 rounded-full bg-amber-900/92 border border-[#ffe08a] text-[#fff4d6]'
                       : 'text-sm px-2 py-0.5 rounded-full bg-[#b83227]/92 border border-[#ffe07d] text-[#fff6d6]'

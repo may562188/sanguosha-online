@@ -221,6 +221,21 @@ interface ArenaFlightCard {
   origin: FlightOrigin;
 }
 
+interface TargetBeamEffect {
+  id: string;
+  from: FlightOrigin;
+  to: FlightOrigin;
+  tone: 'attack' | 'trick' | 'support';
+}
+
+const SEAT_COORDS: Record<FlightOrigin, { x: number; y: number }> = {
+  bottom: { x: 76, y: 97 },
+  right: { x: 86, y: 58 },
+  'top-right': { x: 73, y: 18 },
+  'top-left': { x: 27, y: 18 },
+  left: { x: 14, y: 58 },
+};
+
 function ActiveBattleTable({
   game,
   me,
@@ -259,8 +274,9 @@ function ActiveBattleTable({
   const [seatVfx, setSeatVfx] = useState<Record<string, SeatVfxEvent | null>>({});
   const [centerBanner, setCenterBanner] = useState<CenterBanner | null>(null);
   const [arenaFlights, setArenaFlights] = useState<ArenaFlightCard[]>([]);
+  const [targetBeams, setTargetBeams] = useState<TargetBeamEffect[]>([]);
   const prevHpRef = useRef<Record<string, number>>({});
-  const lastLogIdRef = useRef<string | null>(null);
+  const seenLogIdsRef = useRef<Set<string> | null>(null);
   const matchEndPlayedRef = useRef<string | null>(null);
 
   // Subscribe to audio settings & start battle BGM
@@ -422,127 +438,300 @@ function ActiveBattleTable({
     }
   }, [game.players]);
 
-  // Detect new battle logs for directional card flight, VFX, SFX, and voice lines
+  // Process EVERY newly arrived battle log in order (never misses card plays, dodges, beams, or voice lines!)
   useEffect(() => {
-    const latest = game.logs[game.logs.length - 1];
-    if (!latest || latest.id === lastLogIdRef.current) return;
-    lastLogIdRef.current = latest.id;
-
-    let banner: CenterBanner | null = null;
-
-    if (latest.type === 'skill') {
-      const match = latest.text.match(/「([^」]+)」/);
-      const skillName = match ? match[1] : '技能';
-      const skillId = SKILL_NAME_TO_ID[skillName] || '';
-      audioEngine.playSkill();
-      if (skillId) audioEngine.speakSkill(skillId);
-
-      banner = {
-        id: latest.id,
-        title: `发动 · ${skillName}`,
-        subtitle: latest.text,
-        tone: 'skill',
-      };
-      if (latest.actorId) {
-        const vfxItem: SeatVfxEvent = {
-          id: `sk_${latest.id}`,
-          kind: 'skill',
-          text: skillName,
-        };
-        setSeatVfx((curr) => ({ ...curr, [latest.actorId!]: vfxItem }));
-        window.setTimeout(() => {
-          setSeatVfx((curr) =>
-            curr[latest.actorId!]?.id === vfxItem.id
-              ? { ...curr, [latest.actorId!]: null }
-              : curr,
-          );
-        }, 1450);
-      }
-    } else if (latest.type === 'action' && latest.card) {
-      const card = latest.card;
-      const origin = getPlayerOrigin(latest.actorId);
-
-      setArenaFlights((prev) => {
-        if (prev.some((f) => f.card.id === card.id)) return prev;
-        return [...prev.slice(-2), { card, origin }];
-      });
-
-      if (card.key === 'slash') {
-        audioEngine.playSlash();
-        audioEngine.speakCard('slash');
-      } else if (card.key === 'dodge') {
-        audioEngine.playDodge();
-        audioEngine.speakCard('dodge');
-        if (latest.actorId) {
-          const vfxItem: SeatVfxEvent = {
-            id: `dg_${latest.id}`,
-            kind: 'dodge',
-            text: '闪避',
-          };
-          setSeatVfx((curr) => ({ ...curr, [latest.actorId!]: vfxItem }));
-          window.setTimeout(() => {
-            setSeatVfx((curr) =>
-              curr[latest.actorId!]?.id === vfxItem.id
-                ? { ...curr, [latest.actorId!]: null }
-                : curr,
-            );
-          }, 1200);
-        }
-      } else if (card.key === 'peach') {
-        audioEngine.playHeal();
-        audioEngine.speakCard('peach');
-      } else if (card.category === 'equip') {
-        audioEngine.playEquip();
-        if (latest.actorId) {
-          const vfxItem: SeatVfxEvent = {
-            id: `eq_${latest.id}`,
-            kind: 'equip',
-            text: `装备 ${card.name}`,
-          };
-          setSeatVfx((curr) => ({ ...curr, [latest.actorId!]: vfxItem }));
-          window.setTimeout(() => {
-            setSeatVfx((curr) =>
-              curr[latest.actorId!]?.id === vfxItem.id
-                ? { ...curr, [latest.actorId!]: null }
-                : curr,
-            );
-          }, 1300);
-        }
-      } else if (card.category === 'trick') {
-        audioEngine.playTrick();
-        audioEngine.speakCard(card.key);
-      } else {
-        audioEngine.playCardPlay();
-      }
-
-      if (
-        ['nanman', 'wanjian', 'juedou', 'taoyuan', 'wugu', 'wuzhong', 'shandian'].includes(
-          card.key,
-        )
-      ) {
-        banner = {
-          id: latest.id,
-          title: `【${card.name}】`,
-          subtitle: latest.text,
-          tone: card.key === 'taoyuan' ? 'heal' : 'skill',
-        };
-      }
-    } else if (latest.type === 'death') {
-      audioEngine.playDeath();
-      banner = {
-        id: latest.id,
-        title: '武将阵亡',
-        subtitle: latest.text,
-        tone: 'damage',
-      };
+    if (seenLogIdsRef.current === null) {
+      seenLogIdsRef.current = new Set(game.logs.map((l) => l.id));
+      return;
     }
 
-    if (banner) {
-      setCenterBanner(banner);
-      const t = window.setTimeout(() => {
-        setCenterBanner((curr) => (curr?.id === banner!.id ? null : curr));
-      }, 1850);
-      return () => window.clearTimeout(t);
+    const seen = seenLogIdsRef.current;
+    const newLogs = game.logs.filter((l) => !seen.has(l.id));
+    if (newLogs.length === 0) return;
+    for (const l of newLogs) seen.add(l.id);
+
+    let lastBanner: CenterBanner | null = null;
+    const newBeams: TargetBeamEffect[] = [];
+
+    const triggerSeatVfx = (playerId: string, item: SeatVfxEvent, durationMs = 1400) => {
+      setSeatVfx((curr) => ({ ...curr, [playerId]: item }));
+      window.setTimeout(() => {
+        setSeatVfx((curr) =>
+          curr[playerId]?.id === item.id ? { ...curr, [playerId]: null } : curr,
+        );
+      }, durationMs);
+    };
+
+    for (const entry of newLogs) {
+      const actor = entry.actorId
+        ? game.players.find((p) => p.playerId === entry.actorId)
+        : undefined;
+      const gender = actor?.general?.gender ?? 'male';
+
+      // 1. Detect Dodge UI animation & voice (works for 闪, 倾国, 龙胆, 八卦阵, 万箭齐发闪避!)
+      const isDodgePlay =
+        entry.text.includes('当【闪】抵御') ||
+        entry.text.includes('闪过【万箭齐发】') ||
+        entry.text.includes('视为打出一张【闪】');
+
+      if (isDodgePlay) {
+        audioEngine.playDodge();
+        audioEngine.speakCard('dodge', gender);
+        if (entry.card) {
+          const origin = getPlayerOrigin(entry.actorId);
+          setArenaFlights((prev) =>
+            prev.some((f) => f.card.id === entry.card!.id)
+              ? prev
+              : [...prev.slice(-2), { card: entry.card!, origin }],
+          );
+        }
+        if (entry.actorId) {
+          triggerSeatVfx(
+            entry.actorId,
+            { id: `dg_${entry.id}`, kind: 'dodge', text: '闪！' },
+            1250,
+          );
+        }
+        continue;
+      }
+
+      // 2. Detect Nullification (无懈可击)
+      if (entry.text.includes('打出【无懈可击】')) {
+        audioEngine.playTrick();
+        audioEngine.speakCard('wuxie', gender);
+        if (entry.card) {
+          const origin = getPlayerOrigin(entry.actorId);
+          setArenaFlights((prev) =>
+            prev.some((f) => f.card.id === entry.card!.id)
+              ? prev
+              : [...prev.slice(-2), { card: entry.card!, origin }],
+          );
+        }
+        lastBanner = {
+          id: entry.id,
+          title: '【无懈可击】',
+          subtitle: entry.text,
+          tone: 'skill',
+        };
+        continue;
+      }
+
+      // 3. Detect Skill activation & targeted skill beams (仁德 / 青囊 / 反间 / 离间)
+      if (entry.type === 'skill') {
+        const match = entry.text.match(/「([^」]+)」/);
+        const skillName = match ? match[1] : '';
+        const skillId = SKILL_NAME_TO_ID[skillName] || '';
+
+        if (skillId) {
+          audioEngine.playSkill();
+          audioEngine.speakSkill(skillId);
+          lastBanner = {
+            id: entry.id,
+            title: `发动 · ${skillName}`,
+            subtitle: entry.text,
+            tone: 'skill',
+          };
+          if (entry.actorId) {
+            triggerSeatVfx(
+              entry.actorId,
+              { id: `sk_${entry.id}`, kind: 'skill', text: skillName },
+              1450,
+            );
+          }
+          if (entry.actorId && entry.targetId && entry.actorId !== entry.targetId) {
+            newBeams.push({
+              id: `bm_${entry.id}`,
+              from: getPlayerOrigin(entry.actorId),
+              to: getPlayerOrigin(entry.targetId),
+              tone: skillId === 'rende' ? 'support' : 'attack',
+            });
+          }
+        }
+        continue;
+      }
+
+      // 4. Detect Peach / Taoyuan / Qingnang heal actions (these arrive with type === 'heal')
+      if (entry.type === 'heal') {
+        if (entry.card?.key === 'taoyuan') {
+          audioEngine.playHeal();
+          audioEngine.speakCard('taoyuan', gender);
+          const origin = getPlayerOrigin(entry.actorId);
+          setArenaFlights((prev) =>
+            prev.some((f) => f.card.id === entry.card!.id)
+              ? prev
+              : [...prev.slice(-2), { card: entry.card!, origin }],
+          );
+          lastBanner = {
+            id: entry.id,
+            title: '【桃园结义】',
+            subtitle: entry.text,
+            tone: 'heal',
+          };
+        } else if (entry.card && (entry.card.key === 'peach' || entry.text.includes('救回'))) {
+          audioEngine.playHeal();
+          audioEngine.speakCard('peach', gender);
+          const origin = getPlayerOrigin(entry.actorId);
+          setArenaFlights((prev) =>
+            prev.some((f) => f.card.id === entry.card!.id)
+              ? prev
+              : [...prev.slice(-2), { card: entry.card!, origin }],
+          );
+          if (entry.actorId && entry.targetId && entry.actorId !== entry.targetId) {
+            newBeams.push({
+              id: `bm_${entry.id}`,
+              from: getPlayerOrigin(entry.actorId),
+              to: getPlayerOrigin(entry.targetId),
+              tone: 'support',
+            });
+          }
+        } else if (entry.text.includes('发动「青囊」')) {
+          audioEngine.playSkill();
+          audioEngine.speakSkill('qingnang');
+          if (entry.actorId && entry.targetId && entry.actorId !== entry.targetId) {
+            newBeams.push({
+              id: `bm_${entry.id}`,
+              from: getPlayerOrigin(entry.actorId),
+              to: getPlayerOrigin(entry.targetId),
+              tone: 'support',
+            });
+          }
+        }
+        continue;
+      }
+
+      // 5. Detect Card Plays (type === 'action'): 杀 / 无中生有 / 过河拆桥 / 顺手牵羊 / 决斗 / 南蛮 / 万箭 / 五谷 / 乐不思蜀 / 闪电 / 装备
+      if (entry.type === 'action') {
+        const card = entry.card;
+        if (card) {
+          const origin = getPlayerOrigin(entry.actorId);
+          setArenaFlights((prev) =>
+            prev.some((f) => f.card.id === card.id)
+              ? prev
+              : [...prev.slice(-2), { card, origin }],
+          );
+        }
+
+        // Determine effective card voice key (handles 武圣/龙胆当杀, 奇袭当过河拆桥, 南蛮/决斗出杀!)
+        let effectiveVoiceKey: string | null = null;
+        if (
+          entry.text.includes('当【杀】攻向') ||
+          entry.text.includes('在决斗中打出') ||
+          entry.text.includes('抵挡【南蛮入侵】')
+        ) {
+          effectiveVoiceKey = 'slash';
+        } else if (entry.text.includes('使用【无中生有】')) {
+          effectiveVoiceKey = 'wuzhong';
+        } else if (
+          entry.text.includes('使用【过河拆桥】') ||
+          entry.text.includes('当【过河拆桥】')
+        ) {
+          effectiveVoiceKey = 'guohe';
+        } else if (entry.text.includes('使用【顺手牵羊】')) {
+          effectiveVoiceKey = 'shunshou';
+        } else if (entry.text.includes('发起【决斗】')) {
+          effectiveVoiceKey = 'juedou';
+        } else if (entry.text.includes('发动【南蛮入侵】')) {
+          effectiveVoiceKey = 'nanman';
+        } else if (entry.text.includes('发动【万箭齐发】')) {
+          effectiveVoiceKey = 'wanjian';
+        } else if (entry.text.includes('发动【五谷丰登】')) {
+          effectiveVoiceKey = 'wugu';
+        } else if (entry.text.includes('延时锦囊【乐不思蜀】')) {
+          effectiveVoiceKey = 'lebusishu';
+        } else if (entry.text.includes('挂起了【闪电】')) {
+          effectiveVoiceKey = 'shandian';
+        } else if (card && card.category !== 'equip') {
+          effectiveVoiceKey = card.key;
+        }
+
+        if (card?.category === 'equip' && entry.text.includes('装备了')) {
+          audioEngine.playEquip();
+          if (entry.actorId) {
+            triggerSeatVfx(
+              entry.actorId,
+              { id: `eq_${entry.id}`, kind: 'equip', text: `装备 ${card.name}` },
+              1300,
+            );
+          }
+        } else if (effectiveVoiceKey === 'slash') {
+          audioEngine.playSlash();
+          audioEngine.speakCard('slash', gender);
+        } else if (effectiveVoiceKey) {
+          audioEngine.playTrick();
+          audioEngine.speakCard(effectiveVoiceKey, gender);
+        } else {
+          audioEngine.playCardPlay();
+        }
+
+        // Fire Glowing Target Light Beam from actor -> target!
+        if (
+          entry.actorId &&
+          entry.targetId &&
+          entry.actorId !== entry.targetId &&
+          effectiveVoiceKey &&
+          ['slash', 'juedou', 'guohe', 'shunshou', 'lebusishu'].includes(effectiveVoiceKey)
+        ) {
+          newBeams.push({
+            id: `bm_${entry.id}`,
+            from: getPlayerOrigin(entry.actorId),
+            to: getPlayerOrigin(entry.targetId),
+            tone: effectiveVoiceKey === 'slash' || effectiveVoiceKey === 'juedou' ? 'attack' : 'trick',
+          });
+        }
+
+        if (
+          effectiveVoiceKey &&
+          ['nanman', 'wanjian', 'juedou', 'wugu', 'wuzhong', 'shandian', 'guohe', 'shunshou', 'lebusishu'].includes(
+            effectiveVoiceKey,
+          )
+        ) {
+          const titleMap: Record<string, string> = {
+            nanman: '南蛮入侵',
+            wanjian: '万箭齐发',
+            juedou: '决斗',
+            wugu: '五谷丰登',
+            wuzhong: '无中生有',
+            shandian: '闪电',
+            guohe: '过河拆桥',
+            shunshou: '顺手牵羊',
+            lebusishu: '乐不思蜀',
+          };
+          lastBanner = {
+            id: entry.id,
+            title: `【${titleMap[effectiveVoiceKey] || card?.name || ''}】`,
+            subtitle: entry.text,
+            tone: 'skill',
+          };
+        }
+        continue;
+      }
+
+      // 6. Death callout
+      if (entry.type === 'death') {
+        audioEngine.playDeath();
+        lastBanner = {
+          id: entry.id,
+          title: '武将阵亡',
+          subtitle: entry.text,
+          tone: 'damage',
+        };
+      }
+    }
+
+    if (newBeams.length > 0) {
+      setTargetBeams((prev) => [...prev.slice(-3), ...newBeams]);
+      const ids = new Set(newBeams.map((b) => b.id));
+      window.setTimeout(() => {
+        setTargetBeams((curr) => curr.filter((b) => !ids.has(b.id)));
+      }, 880);
+    }
+
+    if (lastBanner) {
+      const b = lastBanner;
+      setCenterBanner(b);
+      window.setTimeout(() => {
+        setCenterBanner((curr) => (curr?.id === b.id ? null : curr));
+      }, 1750);
     }
   }, [game.logs]);
 
@@ -1177,6 +1366,83 @@ function ActiveBattleTable({
           )}
         </div>
 
+        {/* Glowing Directional Target Light Beam Overlay (Actor -> Target on 杀/决斗/拆桥/顺手/乐不思蜀/技能!) */}
+        {targetBeams.length > 0 && (
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full z-30 pointer-events-none overflow-visible"
+          >
+            <defs>
+              <filter id="sgsBeamGlow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="1.4" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            {targetBeams.map((beam) => {
+              const p1 = SEAT_COORDS[beam.from];
+              const p2 = SEAT_COORDS[beam.to];
+              // Slight elegant curve pulled toward center of battlefield
+              const cx = (p1.x + p2.x) * 0.5 + (50 - (p1.x + p2.x) * 0.5) * 0.35;
+              const cy = (p1.y + p2.y) * 0.5 + (50 - (p1.y + p2.y) * 0.5) * 0.35;
+              const pathD = `M ${p1.x} ${p1.y} Q ${cx} ${cy} ${p2.x} ${p2.y}`;
+              const outerColor =
+                beam.tone === 'attack'
+                  ? '#ff3d24'
+                  : beam.tone === 'support'
+                    ? '#2ee68a'
+                    : '#38bdf8';
+              const coreColor =
+                beam.tone === 'attack'
+                  ? '#fff3b8'
+                  : beam.tone === 'support'
+                    ? '#d8ffec'
+                    : '#e0f7ff';
+              return (
+                <g key={beam.id} filter="url(#sgsBeamGlow)">
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={outerColor}
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                    className="animate-beam-shoot"
+                    opacity="0.92"
+                  />
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={coreColor}
+                    strokeWidth="1.15"
+                    strokeLinecap="round"
+                    className="animate-beam-shoot"
+                  />
+                  {/* Glowing Impact Flare at Target */}
+                  <circle
+                    cx={p2.x}
+                    cy={p2.y}
+                    r="5.5"
+                    fill="none"
+                    stroke={outerColor}
+                    strokeWidth="1.6"
+                    className="animate-beam-impact"
+                  />
+                  <circle
+                    cx={p2.x}
+                    cy={p2.y}
+                    r="2.4"
+                    fill={coreColor}
+                    className="animate-beam-impact"
+                  />
+                </g>
+              );
+            })}
+          </svg>
+        )}
+
         {/* Turn Transition Ink-Wash Banner ("自己行动" / "【武将】行动", like 00:39 & 01:03!) */}
         {turnNotice && !showBattleStart && (
           <div
@@ -1631,6 +1897,14 @@ function ActiveBattleTable({
                   className="absolute inset-2 rounded-full border-4 border-[#6ef5a9] z-30 pointer-events-none animate-heal-ring"
                 />
               )}
+              {myVfx?.kind === 'dodge' && (
+                <div
+                  key={`self_dodge_shield_${myVfx.id}`}
+                  className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center animate-dodge-shield"
+                >
+                  <div className="w-[82%] h-[82%] rounded-full border-[3px] border-[#9be7ff] bg-gradient-to-br from-sky-300/35 via-transparent to-cyan-400/25 shadow-[0_0_22px_rgba(125,225,255,0.95),inset_0_0_16px_rgba(186,242,255,0.65)]" />
+                </div>
+              )}
               {myVfx && (
                 <div
                   key={myVfx.id}
@@ -1640,7 +1914,7 @@ function ActiveBattleTable({
                       : myVfx.kind === 'heal'
                         ? 'text-2xl text-[#5ef29e]'
                         : myVfx.kind === 'dodge'
-                          ? 'text-base px-2 py-0.5 rounded-full bg-sky-900/90 border border-sky-300 text-sky-100'
+                          ? 'text-2xl px-2.5 py-0.5 rounded-full bg-gradient-to-b from-sky-500/90 to-blue-900/95 border-2 border-[#d4f6ff] text-[#ffffff] shadow-[0_0_18px_rgba(125,225,255,0.95)]'
                           : 'text-xs px-2 py-0.5 rounded-full bg-[#b83227]/95 border border-[#ffe08a] text-[#fff6d6]'
                   }`}
                 >

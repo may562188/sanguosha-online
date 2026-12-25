@@ -1,10 +1,14 @@
 /**
- * Commercial-grade Zero-Dependency Guofeng Audio Engine for 三国杀 Online.
+ * Commercial-Grade Audio Engine for 三国杀 Online.
  *
- * - Pentatonic Chinese Guzheng + War Drum looping BGM (Web Audio API)
- * - 14 crisp procedural UI & combat SFX (zero network latency, no external files)
- * - Optional Mandarin Chinese general skill & card voice lines (SpeechSynthesis)
- * - Full iOS Safari / WeChat / Android / Huawei HarmonyOS auto-unlock & lifecycle handling
+ * - Real acoustic orchestral Three Kingdoms Guofeng BGM (/assets/audio/bgm_battle.mp3)
+ *   with automatic voice ducking (lowers BGM softly while voices speak!)
+ * - 54 studio-mastered Neural Chinese MP3 voice lines (/assets/audio/voice/*.mp3):
+ *   - All 14 basic & trick cards in BOTH male & female voices (matched to general gender!)
+ *   - All 25 skills across all 16 generals with character-matched voices
+ *   - Opening "开战！" callout
+ * - 14 crisp procedural Web Audio combat & UI SFX
+ * - Full iOS Safari / WeChat / Android Chrome / Huawei HarmonyOS unlock & lifecycle handling
  */
 
 export interface AudioSettings {
@@ -14,14 +18,56 @@ export interface AudioSettings {
 }
 
 const STORAGE_KEY = 'sgs_audio_settings_v1';
+const BGM_URL = '/assets/audio/bgm_battle.mp3';
+const BGM_NORMAL_VOL = 0.36;
+const BGM_DUCKED_VOL = 0.16;
 
-// D Major Pentatonic scale frequencies (Hz): D, E, F#, A, B
-const PENTA: Record<string, number> = {
-  D3: 146.83,
-  E3: 164.81,
-  Fs3: 185.0,
-  A3: 220.0,
-  B3: 246.94,
+const SUPPORTED_CARD_VOICES = new Set([
+  'slash',
+  'dodge',
+  'peach',
+  'wuzhong',
+  'guohe',
+  'shunshou',
+  'juedou',
+  'nanman',
+  'wanjian',
+  'taoyuan',
+  'wugu',
+  'wuxie',
+  'lebusishu',
+  'shandian',
+]);
+
+const SUPPORTED_SKILL_VOICES = new Set([
+  'jianxiong',
+  'hujia',
+  'fankui',
+  'guicai',
+  'ganglie',
+  'tiandu',
+  'yiji',
+  'qingguo',
+  'luoshen',
+  'rende',
+  'jijiang',
+  'wusheng',
+  'paoxiao',
+  'guanxing',
+  'kongcheng',
+  'longdan',
+  'zhiheng',
+  'yingzi',
+  'fanjian',
+  'qixi',
+  'wushuang',
+  'jijiu',
+  'qingnang',
+  'lijian',
+  'biyue',
+]);
+
+const PENTA = {
   D4: 293.66,
   E4: 329.63,
   Fs4: 369.99,
@@ -33,74 +79,6 @@ const PENTA: Record<string, number> = {
   A5: 880.0,
   B5: 987.77,
   D6: 1174.66,
-};
-
-// Atmospheric 32-step (eighth-note) Three Kingdoms guzheng melody motif
-const MELODY_STEPS: (string | null)[] = [
-  'A4', null, 'B4', 'A4', 'Fs4', null, 'E4', 'D4',
-  'E4', null, 'Fs4', 'A4', 'B4', null, 'A4', null,
-  'D5', null, 'B4', 'A4', 'Fs4', 'A4', 'E4', null,
-  'Fs4', 'E4', 'D4', null, 'A3', null, 'D4', null,
-];
-
-const BASS_STEPS: (string | null)[] = [
-  'D3', null, null, null, 'A3', null, null, null,
-  'E3', null, null, null, 'B3', null, null, null,
-  'Fs3', null, null, null, 'D3', null, null, null,
-  'A3', null, null, null, 'D3', null, 'A3', null,
-];
-
-const DRUM_STEPS: ('heavy' | 'light' | null)[] = [
-  'heavy', null, null, 'light', null, null, 'light', null,
-  'heavy', null, null, null, 'light', null, 'light', null,
-  'heavy', null, null, 'light', null, null, 'light', null,
-  'heavy', null, 'light', null, 'heavy', null, null, null,
-];
-
-// Authentic Chinese voice lines for all 16 generals & skills
-const GENERAL_VOICE_LINES: Record<string, string> = {
-  jianxiong: '宁教我负天下人，休教天下人负我！',
-  hujia: '魏将何在，速来护驾！',
-  fankui: '下次注意点！',
-  guicai: '天命？哈哈哈哈！',
-  ganglie: '鼠辈，竟敢伤我！',
-  tiandu: '就这样吧。',
-  yiji: '锦囊妙计，可安天下。',
-  qingguo: '凌波微步，罗袜生尘。',
-  luoshen: '仿佛兮若轻云之蔽月。',
-  rende: '以德服人，天下归心！',
-  jijiang: '蜀将何在！',
-  wusheng: '观尔乃插标卖首！',
-  paoxiao: '燕人张翼德在此！',
-  guanxing: '观今夜天象，知天下大事。',
-  kongcheng: '琴音已起，请君退兵。',
-  longdan: '常山赵子龙，进退自如！',
-  zhiheng: '容我三思！',
-  yingzi: '哈哈哈哈！',
-  fanjian: '挣扎吧，在血和暗的深渊里！',
-  qixi: '你的牌太多了！',
-  wushuang: '谁能挡我！',
-  jijiu: '别紧张，有老夫呢。',
-  qingnang: '早睡早起，方能养生。',
-  lijian: '夫君，你要替妾身做主啊！',
-  biyue: '失礼了。',
-};
-
-const CARD_VOICE_LINES: Record<string, string> = {
-  slash: '杀！',
-  dodge: '闪！',
-  peach: '桃！',
-  wuzhong: '无中生有',
-  guohe: '过河拆桥',
-  shunshou: '顺手牵羊',
-  juedou: '决斗！',
-  nanman: '南蛮入侵！',
-  wanjian: '万箭齐发！',
-  taoyuan: '桃园结义',
-  wugu: '五谷丰登',
-  wuxie: '无懈可击！',
-  lebusishu: '乐不思蜀',
-  shandian: '闪电！',
 };
 
 function loadSettings(): AudioSettings {
@@ -115,7 +93,7 @@ function loadSettings(): AudioSettings {
       };
     }
   } catch {
-    // ignore storage errors in private browsing
+    // ignore private browsing storage errors
   }
   return { bgmEnabled: true, sfxEnabled: true, voiceEnabled: true };
 }
@@ -123,18 +101,26 @@ function loadSettings(): AudioSettings {
 class SanguoshaAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private bgmGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private voiceGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+
+  // Real orchestral BGM track via HTMLAudioElement (streamed cleanly on mobile!)
+  private bgmAudio: HTMLAudioElement | null = null;
+  private bgmActive = false;
+
+  // Decoded voice AudioBuffer cache + sequential voice queue (max 2 queued)
+  private voiceBufferCache = new Map<string, AudioBuffer>();
+  private voicePendingFetch = new Map<string, Promise<AudioBuffer | null>>();
+  private voiceQueue: string[] = [];
+  private isPlayingVoice = false;
+  private currentVoiceSource: AudioBufferSourceNode | null = null;
+  private currentHtmlVoice: HTMLAudioElement | null = null;
+  private duckRestoreTimer: number | null = null;
 
   private settings: AudioSettings = loadSettings();
   private listeners = new Set<(s: AudioSettings) => void>();
-
-  private bgmTimer: number | null = null;
-  private bgmStep = 0;
-  private bgmActive = false;
   private unlocked = false;
-  private lastVoiceAt = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -143,14 +129,24 @@ class SanguoshaAudioEngine {
       };
       window.addEventListener('pointerdown', unlockHandler, { passive: true });
       window.addEventListener('touchstart', unlockHandler, { passive: true });
+      window.addEventListener('click', unlockHandler, { passive: true });
       window.addEventListener('keydown', unlockHandler, { passive: true });
 
       document.addEventListener('visibilitychange', () => {
-        if (!this.ctx) return;
         if (document.hidden) {
-          void this.ctx.suspend().catch(() => {});
+          if (this.bgmAudio && !this.bgmAudio.paused) {
+            this.bgmAudio.pause();
+          }
+          if (this.ctx) {
+            void this.ctx.suspend().catch(() => {});
+          }
         } else if (this.unlocked) {
-          void this.ctx.resume().catch(() => {});
+          if (this.ctx) {
+            void this.ctx.resume().catch(() => {});
+          }
+          if (this.bgmActive && this.settings.bgmEnabled) {
+            this.startBgm();
+          }
         }
       });
     }
@@ -183,9 +179,9 @@ class SanguoshaAudioEngine {
     this.emitSettings();
     this.unlock();
     if (enabled && this.bgmActive) {
-      this.startBgmLoop();
+      this.startBgm();
     } else {
-      this.stopBgmLoop();
+      this.stopBgm();
     }
   }
 
@@ -201,12 +197,11 @@ class SanguoshaAudioEngine {
   public setVoiceEnabled(enabled: boolean) {
     this.settings.voiceEnabled = enabled;
     this.emitSettings();
-    if (!enabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
+    if (!enabled) {
+      this.voiceQueue = [];
+      this.stopCurrentVoice();
+    } else {
+      this.unlock();
     }
   }
 
@@ -219,18 +214,17 @@ class SanguoshaAudioEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.85;
+      this.masterGain.gain.value = 0.92;
       this.masterGain.connect(this.ctx.destination);
 
-      this.bgmGain = this.ctx.createGain();
-      this.bgmGain.gain.value = 0.24;
-      this.bgmGain.connect(this.masterGain);
-
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = 0.72;
+      this.sfxGain.gain.value = 0.65;
       this.sfxGain.connect(this.masterGain);
 
-      // Pre-generate 1s white noise buffer for card flutter / wind / slash / drum textures
+      this.voiceGain = this.ctx.createGain();
+      this.voiceGain.gain.value = 1.05;
+      this.voiceGain.connect(this.masterGain);
+
       const sampleRate = this.ctx.sampleRate;
       const buf = this.ctx.createBuffer(1, sampleRate, sampleRate);
       const data = buf.getChannelData(0);
@@ -242,86 +236,241 @@ class SanguoshaAudioEngine {
     return this.ctx;
   }
 
+  private ensureBgmAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.bgmAudio) {
+      const el = new Audio(BGM_URL);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = BGM_NORMAL_VOL;
+      this.bgmAudio = el;
+    }
+    return this.bgmAudio;
+  }
+
   public unlock() {
     const ctx = this.ensureContext();
-    if (!ctx) return;
     this.unlocked = true;
-    if (ctx.state === 'suspended') {
+    if (ctx && ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
     }
-    if (this.bgmActive && this.settings.bgmEnabled && this.bgmTimer === null) {
-      this.startBgmLoop();
+    if (this.bgmActive && this.settings.bgmEnabled) {
+      this.startBgm();
     }
   }
 
-  /** Activate battle BGM (starts playing as soon as user interacts or immediately if unlocked) */
   public enterBattleMusic() {
     this.bgmActive = true;
+    // Preload common card voices so first play is instant
+    this.preloadCommonVoices();
     if (this.settings.bgmEnabled && this.unlocked) {
-      this.startBgmLoop();
+      this.startBgm();
     }
   }
 
   public leaveBattleMusic() {
     this.bgmActive = false;
-    this.stopBgmLoop();
+    this.stopBgm();
+    this.voiceQueue = [];
+    this.stopCurrentVoice();
   }
 
-  private startBgmLoop() {
-    if (this.bgmTimer !== null || !this.settings.bgmEnabled) return;
+  private startBgm() {
+    if (!this.settings.bgmEnabled || document.hidden) return;
+    const el = this.ensureBgmAudio();
+    if (!el) return;
+    el.volume = this.isPlayingVoice ? BGM_DUCKED_VOL : BGM_NORMAL_VOL;
+    if (el.paused) {
+      void el.play().catch(() => {
+        // Will auto-retry on next user gesture via unlock()
+      });
+    }
+  }
+
+  private stopBgm() {
+    if (this.bgmAudio && !this.bgmAudio.paused) {
+      this.bgmAudio.pause();
+    }
+  }
+
+  private duckBgm(duck: boolean) {
+    if (!this.bgmAudio) return;
+    if (this.duckRestoreTimer !== null) {
+      window.clearTimeout(this.duckRestoreTimer);
+      this.duckRestoreTimer = null;
+    }
+    if (duck) {
+      this.bgmAudio.volume = BGM_DUCKED_VOL;
+    } else {
+      this.duckRestoreTimer = window.setTimeout(() => {
+        if (this.bgmAudio && !this.isPlayingVoice) {
+          this.bgmAudio.volume = BGM_NORMAL_VOL;
+        }
+      }, 220);
+    }
+  }
+
+  // ==================== Studio Neural Voice Playback ====================
+
+  private preloadCommonVoices() {
+    const urls = [
+      '/assets/audio/voice/battle_start.mp3',
+      '/assets/audio/voice/card_slash_m.mp3',
+      '/assets/audio/voice/card_dodge_m.mp3',
+      '/assets/audio/voice/card_peach_m.mp3',
+      '/assets/audio/voice/card_wuzhong_m.mp3',
+      '/assets/audio/voice/card_guohe_m.mp3',
+      '/assets/audio/voice/card_shunshou_m.mp3',
+      '/assets/audio/voice/card_juedou_m.mp3',
+    ];
+    for (const u of urls) {
+      void this.loadVoiceBuffer(u);
+    }
+  }
+
+  private async loadVoiceBuffer(url: string): Promise<AudioBuffer | null> {
+    const cached = this.voiceBufferCache.get(url);
+    if (cached) return cached;
+    const inflight = this.voicePendingFetch.get(url);
+    if (inflight) return inflight;
+
     const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+    if (!ctx) return null;
+
+    const task = fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((ab) => (ab ? ctx.decodeAudioData(ab.slice(0)) : null))
+      .then((buf) => {
+        if (buf) this.voiceBufferCache.set(url, buf);
+        this.voicePendingFetch.delete(url);
+        return buf;
+      })
+      .catch(() => {
+        this.voicePendingFetch.delete(url);
+        return null;
+      });
+
+    this.voicePendingFetch.set(url, task);
+    return task;
+  }
+
+  private stopCurrentVoice() {
+    if (this.currentVoiceSource) {
+      try {
+        this.currentVoiceSource.onended = null;
+        this.currentVoiceSource.stop();
+      } catch {
+        // ignore
+      }
+      this.currentVoiceSource = null;
     }
-    if (this.bgmGain) {
-      this.bgmGain.gain.setTargetAtTime(0.24, ctx.currentTime, 0.25);
+    if (this.currentHtmlVoice) {
+      try {
+        this.currentHtmlVoice.onended = null;
+        this.currentHtmlVoice.pause();
+      } catch {
+        // ignore
+      }
+      this.currentHtmlVoice = null;
+    }
+    this.isPlayingVoice = false;
+    this.duckBgm(false);
+  }
+
+  private enqueueVoice(url: string, priority: 'normal' | 'high' = 'normal') {
+    if (!this.settings.voiceEnabled || document.hidden) return;
+    // Deduplicate identical consecutive clip
+    if (this.voiceQueue[this.voiceQueue.length - 1] === url) return;
+
+    if (priority === 'high') {
+      // High-priority clips (e.g. "开战！" or immediate player card play) replace stale queue
+      this.voiceQueue = [url];
+    } else {
+      // Keep queue super snappy (at most 2 pending clips so rapid AI turns stay synced)
+      if (this.voiceQueue.length >= 2) {
+        this.voiceQueue.shift();
+      }
+      this.voiceQueue.push(url);
     }
 
-    // 96 BPM eighth-note step (~312ms per step)
-    const STEP_MS = 315;
-    const tick = () => {
-      if (!this.bgmActive || !this.settings.bgmEnabled || document.hidden) return;
-      const c = this.ctx;
-      if (!c || c.state !== 'running' || !this.bgmGain) return;
+    if (!this.isPlayingVoice) {
+      void this.drainVoiceQueue();
+    }
+  }
 
-      const idx = this.bgmStep % MELODY_STEPS.length;
-      const now = c.currentTime + 0.02;
+  private async drainVoiceQueue() {
+    if (this.isPlayingVoice) return;
+    const nextUrl = this.voiceQueue.shift();
+    if (!nextUrl || !this.settings.voiceEnabled) {
+      this.duckBgm(false);
+      return;
+    }
 
-      const mel = MELODY_STEPS[idx];
-      if (mel && PENTA[mel]) {
-        this.pluckGuzheng(c, this.bgmGain, PENTA[mel], now, 0.34, 1.35);
+    this.isPlayingVoice = true;
+    this.duckBgm(true);
+
+    const finish = () => {
+      this.currentVoiceSource = null;
+      this.currentHtmlVoice = null;
+      this.isPlayingVoice = false;
+      if (this.voiceQueue.length > 0 && this.settings.voiceEnabled) {
+        void this.drainVoiceQueue();
+      } else {
+        this.duckBgm(false);
       }
-
-      const bass = BASS_STEPS[idx];
-      if (bass && PENTA[bass]) {
-        this.pluckGuzheng(c, this.bgmGain, PENTA[bass], now, 0.26, 2.2);
-      }
-
-      const drum = DRUM_STEPS[idx];
-      if (drum) {
-        this.hitSoftDrum(c, this.bgmGain, now, drum === 'heavy' ? 0.32 : 0.14);
-      }
-
-      this.bgmStep = (this.bgmStep + 1) % MELODY_STEPS.length;
     };
 
-    tick();
-    this.bgmTimer = window.setInterval(tick, STEP_MS);
+    try {
+      const ctx = this.ensureContext();
+      if (ctx && this.voiceGain) {
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
+        const buf = await this.loadVoiceBuffer(nextUrl);
+        if (buf && ctx.state === 'running') {
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(this.voiceGain);
+          this.currentVoiceSource = src;
+          src.onended = finish;
+          src.start();
+          return;
+        }
+      }
+
+      // Fallback to HTMLAudioElement if AudioContext decode unavailable
+      const el = new Audio(nextUrl);
+      el.volume = 0.95;
+      this.currentHtmlVoice = el;
+      el.onended = finish;
+      el.onerror = finish;
+      await el.play();
+    } catch {
+      finish();
+    }
   }
 
-  private stopBgmLoop() {
-    if (this.bgmTimer !== null) {
-      window.clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
-    }
-    if (this.ctx && this.bgmGain) {
-      this.bgmGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.15);
-    }
+  /** Play card announcement voice ("杀！", "无中生有！", "顺手牵羊！", "过河拆桥！", "决斗！", "闪电！", etc.) */
+  public speakCard(cardKey: string, gender: 'male' | 'female' = 'male') {
+    if (!SUPPORTED_CARD_VOICES.has(cardKey)) return;
+    const suffix = gender === 'female' ? 'f' : 'm';
+    this.enqueueVoice(`/assets/audio/voice/card_${cardKey}_${suffix}.mp3`);
   }
 
-  /** Warm plucked Chinese Guzheng string timbre */
-  private pluckGuzheng(
+  /** Play general's iconic skill voice line */
+  public speakSkill(skillId: string) {
+    if (!SUPPORTED_SKILL_VOICES.has(skillId)) return;
+    this.enqueueVoice(`/assets/audio/voice/skill_${skillId}.mp3`);
+  }
+
+  /** Play dramatic opening "开战！" voice */
+  public speakBattleStart() {
+    this.enqueueVoice('/assets/audio/voice/battle_start.mp3', 'high');
+  }
+
+  // ==================== Crisp Procedural Combat & UI SFX ====================
+
+  private pluckString(
     ctx: AudioContext,
     dest: AudioNode,
     freq: number,
@@ -333,26 +482,21 @@ class SanguoshaAudioEngine {
     const osc2 = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
+    const osc2Gain = ctx.createGain();
 
     osc1.type = 'triangle';
     osc1.frequency.setValueAtTime(freq, startTime);
-    // Subtle authentic string pitch bend on attack
-    osc1.frequency.exponentialRampToValueAtTime(freq * 1.003, startTime + 0.03);
-    osc1.frequency.exponentialRampToValueAtTime(freq, startTime + 0.14);
-
     osc2.type = 'sine';
     osc2.frequency.setValueAtTime(freq * 2, startTime);
+    osc2Gain.gain.value = 0.25;
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(3400, freq * 5.2), startTime);
+    filter.frequency.setValueAtTime(Math.min(3400, freq * 5), startTime);
     filter.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 1.4), startTime + duration);
 
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(volume, startTime + 0.012);
+    gain.gain.linearRampToValueAtTime(volume, startTime + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
-
-    const osc2Gain = ctx.createGain();
-    osc2Gain.gain.value = 0.25;
 
     osc1.connect(filter);
     osc2.connect(osc2Gain);
@@ -362,17 +506,16 @@ class SanguoshaAudioEngine {
 
     osc1.start(startTime);
     osc2.start(startTime);
-    osc1.stop(startTime + duration + 0.05);
-    osc2.stop(startTime + duration + 0.05);
+    osc1.stop(startTime + duration + 0.04);
+    osc2.stop(startTime + duration + 0.04);
   }
 
-  /** Deep subtle ancient Chinese war drum */
-  private hitSoftDrum(ctx: AudioContext, dest: AudioNode, startTime: number, volume: number) {
+  private hitDrum(ctx: AudioContext, dest: AudioNode, startTime: number, volume: number) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(112, startTime);
-    osc.frequency.exponentialRampToValueAtTime(48, startTime + 0.26);
+    osc.frequency.exponentialRampToValueAtTime(45, startTime + 0.28);
 
     gain.gain.setValueAtTime(0.0001, startTime);
     gain.gain.linearRampToValueAtTime(volume, startTime + 0.008);
@@ -427,9 +570,6 @@ class SanguoshaAudioEngine {
     return { ctx, dest: this.sfxGain };
   }
 
-  // ==================== 14 Procedural UI & Combat SFX ====================
-
-  /** Crisp wooden/jade button & general pick click */
   public playClick() {
     const r = this.canPlaySfx();
     if (!r) return;
@@ -448,7 +588,6 @@ class SanguoshaAudioEngine {
     osc.stop(now + 0.07);
   }
 
-  /** Snappy parchment lift sound when tapping a hand card */
   public playCardSelect() {
     const r = this.canPlaySfx();
     if (!r) return;
@@ -468,7 +607,6 @@ class SanguoshaAudioEngine {
     osc.stop(now + 0.07);
   }
 
-  /** Card play / discard swoosh */
   public playCardPlay() {
     const r = this.canPlaySfx();
     if (!r) return;
@@ -477,7 +615,6 @@ class SanguoshaAudioEngine {
     this.playFilteredNoise(ctx, dest, now, 0.14, 'bandpass', 1800, 680, 0.34, 1.1);
   }
 
-  /** Opening deal flutter (staggered card flip sounds) */
   public playDeal() {
     const r = this.canPlaySfx();
     if (!r) return;
@@ -498,34 +635,32 @@ class SanguoshaAudioEngine {
     }
   }
 
-  /** Dramatic war drums + blade unsheathe on match start ("开战!") */
   public playBattleStart() {
     const r = this.canPlaySfx();
-    if (!r) return;
-    const { ctx, dest } = r;
-    const now = ctx.currentTime;
-    // Double war drum hit
-    this.hitSoftDrum(ctx, dest, now, 0.7);
-    this.hitSoftDrum(ctx, dest, now + 0.22, 0.85);
-    // Metallic sword shimmer
-    this.playFilteredNoise(ctx, dest, now + 0.18, 0.42, 'highpass', 3800, 1800, 0.24, 2.2);
-    this.pluckGuzheng(ctx, dest, PENTA.D5, now + 0.22, 0.32, 0.9);
-    this.pluckGuzheng(ctx, dest, PENTA.A5, now + 0.3, 0.28, 1.0);
+    if (r) {
+      const { ctx, dest } = r;
+      const now = ctx.currentTime;
+      this.hitDrum(ctx, dest, now, 0.72);
+      this.hitDrum(ctx, dest, now + 0.22, 0.88);
+      this.playFilteredNoise(ctx, dest, now + 0.18, 0.42, 'highpass', 3800, 1800, 0.24, 2.2);
+      this.pluckString(ctx, dest, PENTA.D5, now + 0.22, 0.3, 0.9);
+      this.pluckString(ctx, dest, PENTA.A5, now + 0.3, 0.26, 1.0);
+    }
+    this.speakBattleStart();
   }
 
-  /** Fierce blade whoosh for 杀 */
   public playSlash() {
     const r = this.canPlaySfx();
     if (!r) return;
     const { ctx, dest } = r;
     const now = ctx.currentTime;
-    this.playFilteredNoise(ctx, dest, now, 0.22, 'bandpass', 3600, 420, 0.55, 1.4);
+    this.playFilteredNoise(ctx, dest, now, 0.22, 'bandpass', 3600, 420, 0.52, 1.4);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(340, now);
     osc.frequency.exponentialRampToValueAtTime(75, now + 0.18);
-    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     osc.connect(gain);
     gain.connect(dest);
@@ -533,39 +668,34 @@ class SanguoshaAudioEngine {
     osc.stop(now + 0.22);
   }
 
-  /** Agile wind swoosh for 闪 */
   public playDodge() {
     const r = this.canPlaySfx();
     if (!r) return;
     const { ctx, dest } = r;
     const now = ctx.currentTime;
-    this.playFilteredNoise(ctx, dest, now, 0.18, 'bandpass', 900, 3200, 0.36, 2.0);
+    this.playFilteredNoise(ctx, dest, now, 0.18, 'bandpass', 900, 3200, 0.34, 2.0);
   }
 
-  /** Warm ascending guzheng chime for 桃 / heal */
   public playHeal() {
     const r = this.canPlaySfx();
     if (!r) return;
     const { ctx, dest } = r;
     const now = ctx.currentTime;
-    const notes = [PENTA.D5, PENTA.Fs5, PENTA.A5, PENTA.D6];
-    notes.forEach((f, idx) => {
-      this.pluckGuzheng(ctx, dest, f, now + idx * 0.065, 0.28, 0.85);
+    [PENTA.D5, PENTA.Fs5, PENTA.A5, PENTA.D6].forEach((f, idx) => {
+      this.pluckString(ctx, dest, f, now + idx * 0.065, 0.26, 0.85);
     });
   }
 
-  /** Mystical bronze bell / jade chime for trick cards */
   public playTrick() {
     const r = this.canPlaySfx();
     if (!r) return;
     const { ctx, dest } = r;
     const now = ctx.currentTime;
-    this.pluckGuzheng(ctx, dest, PENTA.E5, now, 0.34, 1.1);
-    this.pluckGuzheng(ctx, dest, PENTA.B5, now + 0.05, 0.28, 1.2);
-    this.playFilteredNoise(ctx, dest, now, 0.24, 'bandpass', 2400, 1200, 0.18, 2.4);
+    this.pluckString(ctx, dest, PENTA.E5, now, 0.3, 1.0);
+    this.pluckString(ctx, dest, PENTA.B5, now + 0.05, 0.26, 1.1);
+    this.playFilteredNoise(ctx, dest, now, 0.24, 'bandpass', 2400, 1200, 0.16, 2.4);
   }
 
-  /** Metallic armor / weapon clink for equips */
   public playEquip() {
     const r = this.canPlaySfx();
     if (!r) return;
@@ -585,51 +715,46 @@ class SanguoshaAudioEngine {
     });
   }
 
-  /** Visceral heavy hit thud when taking HP damage */
   public playDamage() {
     const r = this.canPlaySfx();
     if (!r) return;
     const { ctx, dest } = r;
     const now = ctx.currentTime;
-    this.hitSoftDrum(ctx, dest, now, 0.85);
-    this.playFilteredNoise(ctx, dest, now, 0.16, 'lowpass', 900, 180, 0.45, 0.9);
+    this.hitDrum(ctx, dest, now, 0.82);
+    this.playFilteredNoise(ctx, dest, now, 0.16, 'lowpass', 900, 180, 0.42, 0.9);
   }
 
-  /** Radiant golden skill activation burst */
   public playSkill() {
     const r = this.canPlaySfx();
     if (!r) return;
     const { ctx, dest } = r;
     const now = ctx.currentTime;
-    this.pluckGuzheng(ctx, dest, PENTA.A4, now, 0.34, 0.9);
-    this.pluckGuzheng(ctx, dest, PENTA.D5, now + 0.055, 0.34, 1.0);
-    this.pluckGuzheng(ctx, dest, PENTA.A5, now + 0.11, 0.3, 1.15);
-    this.playFilteredNoise(ctx, dest, now, 0.25, 'highpass', 2800, 1200, 0.16, 1.5);
+    this.pluckString(ctx, dest, PENTA.A4, now, 0.3, 0.85);
+    this.pluckString(ctx, dest, PENTA.D5, now + 0.055, 0.3, 0.95);
+    this.pluckString(ctx, dest, PENTA.A5, now + 0.11, 0.28, 1.1);
   }
 
-  /** Crisp turn-start chime */
   public playTurnStart() {
     const r = this.canPlaySfx();
     if (!r) return;
     const { ctx, dest } = r;
     const now = ctx.currentTime;
-    this.pluckGuzheng(ctx, dest, PENTA.Fs5, now, 0.22, 0.55);
-    this.pluckGuzheng(ctx, dest, PENTA.A5, now + 0.08, 0.24, 0.65);
+    this.pluckString(ctx, dest, PENTA.Fs5, now, 0.2, 0.55);
+    this.pluckString(ctx, dest, PENTA.A5, now + 0.08, 0.22, 0.65);
   }
 
-  /** Dramatic death gong */
   public playDeath() {
     const r = this.canPlaySfx();
     if (!r) return;
     const { ctx, dest } = r;
     const now = ctx.currentTime;
-    this.hitSoftDrum(ctx, dest, now, 0.78);
+    this.hitDrum(ctx, dest, now, 0.78);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(165, now);
     osc.frequency.exponentialRampToValueAtTime(82, now + 0.95);
-    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.setValueAtTime(0.3, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
     osc.connect(gain);
     gain.connect(dest);
@@ -637,7 +762,6 @@ class SanguoshaAudioEngine {
     osc.stop(now + 1.05);
   }
 
-  /** Triumphant victory or solemn defeat fanfare */
   public playMatchEnd(won: boolean) {
     const r = this.canPlaySfx();
     if (!r) return;
@@ -647,44 +771,9 @@ class SanguoshaAudioEngine {
       ? [PENTA.D4, PENTA.Fs4, PENTA.A4, PENTA.D5, PENTA.Fs5, PENTA.A5]
       : [PENTA.A4, PENTA.Fs4, PENTA.E4, PENTA.D4];
     seq.forEach((f, i) => {
-      this.pluckGuzheng(ctx, dest, f, now + i * (won ? 0.09 : 0.18), 0.34, 1.3);
+      this.pluckString(ctx, dest, f, now + i * (won ? 0.09 : 0.18), 0.32, 1.25);
     });
-    if (won) this.hitSoftDrum(ctx, dest, now, 0.65);
-  }
-
-  // ==================== Optional Chinese Voice Lines ====================
-
-  public speakSkill(skillIdOrName: string, fallbackText?: string) {
-    const line = GENERAL_VOICE_LINES[skillIdOrName] || fallbackText;
-    if (line) this.speak(line, 1.05);
-  }
-
-  public speakCard(cardKey: string) {
-    const line = CARD_VOICE_LINES[cardKey];
-    if (line) this.speak(line, 1.15);
-  }
-
-  public speak(text: string, rate = 1.08) {
-    if (!this.settings.voiceEnabled || !this.unlocked) return;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const now = Date.now();
-    // Prevent overlapping voice spam during fast AI turns
-    if (now - this.lastVoiceAt < 950) return;
-    this.lastVoiceAt = now;
-
-    try {
-      const synth = window.speechSynthesis;
-      synth.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'zh-CN';
-      utter.rate = rate;
-      utter.volume = 0.88;
-      const zhVoice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith('zh'));
-      if (zhVoice) utter.voice = zhVoice;
-      synth.speak(utter);
-    } catch {
-      // Gracefully ignore in WebViews where SpeechSynthesis is unavailable
-    }
+    if (won) this.hitDrum(ctx, dest, now, 0.65);
   }
 }
 
